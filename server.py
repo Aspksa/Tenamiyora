@@ -20,6 +20,7 @@ import personality
 import queen
 import royal_dialogue
 import royal_panel
+import royal_outcomes
 import royal_evolution
 import royal_bond
 import royal_voice
@@ -71,6 +72,7 @@ def init():
         royal_bond.init(c)
         royal_voice.init(c)
         royal_growth.init(c)
+        royal_outcomes.init(c)
         royal_initiative.init(c)
         royal_intelligence.init(c)
         royal_soul.init(c)
@@ -350,6 +352,10 @@ class Handler(BaseHTTPRequestHandler):
                 with db() as c:
                     royal_growth.set_enabled(c,body.get("enabled"))
                     result=royal_growth.snapshot(c)
+            elif self.path=="/api/personality/outcomes/revoke":
+                with db() as c:
+                    royal_outcomes.revoke(c,body.get("feedback_id"))
+                    result={"outcomes":royal_outcomes.snapshot(c)}
             elif self.path=="/api/personality/style":
                 with db() as c:
                     result={"settings":royal_panel.save_style(c,body)}

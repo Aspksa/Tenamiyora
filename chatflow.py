@@ -16,6 +16,7 @@ import royal_dialogue
 import royal_evolution
 import royal_bond
 import royal_voice
+import royal_outcomes
 import royal_soul
 import royal_initiative
 
@@ -174,6 +175,8 @@ def context(core,prompt,cfg,user_id):
         cfg=dict(cfg,_royal_voice=cfg.get('_royal_voice') or royal_voice.plan(c,prompt,user_id,cfg.get('_composer')))
         personal=royal_voice.persona_turn(prompt,cfg)
         reflection=("" if personal else personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg))+royal_voice.context(c,prompt,cfg,user_id)
+        if not personal:
+            reflection+=royal_outcomes.context(c,prompt,user_id,cfg["_royal_voice"],cfg.get("_composer") or {})
     history=[]
     remaining=24000
     for row in reversed(royal_voice.focused_history(list(reversed(rows)),prompt,cfg)):
@@ -361,6 +364,7 @@ def start(core,body):
             royal_voice.store(c,user_id,answer_id,cfg['_royal_voice'])
             c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'running')",(request_id,user_id,answer_id))
             c.execute("INSERT INTO composer_requests VALUES(?,?)",(request_id,json.dumps(opts,sort_keys=True)))
+            royal_outcomes.record(c,user_id,prompt,opts)
         thread=threading.Thread(target=worker,args=(core,request_id,user_id,answer_id,prompt.strip(),cfg),daemon=True)
         try:
             thread.start()

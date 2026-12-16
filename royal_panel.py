@@ -7,6 +7,7 @@ import royal_evolution as evolution
 import royal_bond
 import royal_dashboard
 import royal_growth
+import royal_outcomes
 import royal_initiative
 import royal_intelligence
 import royal_soul
@@ -41,6 +42,7 @@ def read(c,tab,agent="",skill="",days=30):
         data=read(c,"development",agent,skill,days)
         data["traits"]=dict(queen.TRAITS)
         data["growth"]=royal_growth.snapshot(c)
+        data["outcomes"]=royal_outcomes.snapshot(c)
         q=c.execute("SELECT COUNT(*) total,COALESCE(SUM(drift),0) drift,COALESCE(SUM(repaired),0) repaired FROM (SELECT drift,repaired FROM royal_voice_quality ORDER BY answer_id DESC LIMIT 40)").fetchone()
         data["voice_quality"]=dict(q)
         data["initiative"]=royal_initiative.snapshot(c)

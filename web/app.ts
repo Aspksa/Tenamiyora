@@ -562,7 +562,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;outcomes?:any[];voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -752,6 +752,23 @@ function renderQueen(data:QueenData){
       if(data.initiative){const l=qNode('label','','queen-live-label'),i=document.createElement('input');i.type='checkbox';i.checked=!!data.initiative.enabled;i.onchange=async()=>{i.disabled=true;try{await api('personality/initiative',{enabled:i.checked});await loadQueen(true);}catch(e){i.checked=!i.checked;notice(e,'queen-status');}finally{i.disabled=false;}};l.append(i,qNode('span','Иногда начинать разговор первой'));detail.append(l);}
       for(const row of g.runs||[])qLine(detail,new Date(row.started*1000).toLocaleString('ru-RU'),(labels[row.status]||row.status)+(row.code?' · '+row.code:''));
       detail.append(qNode('small','Только подтверждённые бесплатные модели. Без изменения кода, личности или разрешений.'));sec.append(detail);
+    }
+    if(data.outcomes){
+      const section=qSection(root,'Уроки из результатов');section.classList.add('queen-wide');
+      if(!data.outcomes.length)section.append(qNode('small','После совета напиши, сработал ли он. Один ответ модели сам по себе уроком не считается.'));
+      for(const row of data.outcomes){
+        const fold=qNode('details','','queen-fold');
+        const status=row.revoked?'Отменён':row.verdict==='helped'?'Помогло':'Не сработало';
+        fold.append(qNode('summary',status+' · '+row.task));
+        qLine(fold,'Совет № '+row.advice_id,row.advice);
+        qLine(fold,'Твой отзыв № '+row.feedback_id,row.feedback);
+        if(!row.revoked){
+          const undo=qNode('button','Отменить урок') as HTMLButtonElement;undo.type='button';
+          undo.onclick=async()=>{undo.disabled=true;try{await api('personality/outcomes/revoke',{feedback_id:row.feedback_id});await loadQueen(true);}catch(e){notice(e,'queen-status');undo.disabled=false;}};
+          fold.append(undo);
+        }
+        section.append(fold);
+      }
     }
     if(data.intelligence){
       const d=data.intelligence,sec=qSection(root,'Развитие разума');sec.classList.add('queen-wide');
