@@ -40,6 +40,8 @@ def read(c,tab,agent="",skill="",days=30):
         data=read(c,"development",agent,skill,days)
         data["traits"]=dict(queen.TRAITS)
         data["growth"]=royal_growth.snapshot(c)
+        q=c.execute("SELECT COUNT(*) total,COALESCE(SUM(drift),0) drift FROM (SELECT drift FROM royal_voice_quality ORDER BY answer_id DESC LIMIT 40)").fetchone()
+        data["voice_quality"]=dict(q)
         data["initiative"]=royal_initiative.snapshot(c)
         data["memory_health"]=living_memory.health(c)
         data["intelligence"]=royal_intelligence.snapshot(c)

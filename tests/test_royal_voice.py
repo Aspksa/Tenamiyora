@@ -168,6 +168,40 @@ class VoiceTests(unittest.TestCase):
         self.assertTrue(any(m["content"]=="У меня нет тела" for m in messages[1:]))
         with server.db() as c:self.assertEqual(c.execute("SELECT COUNT(*) FROM messages").fetchone()[0],6)
 
+    def test_scene_and_social_context_generalization(self):
+        for prompt in ("Встань, моя королева","Подойди ко мне","Сядь рядом со мной","Пошевели ушками","Покажи свои хвосты"):
+            with self.subTest(prompt=prompt):self.assertEqual(v.persona_question(prompt),"gesture")
+        self.assertEqual(v.persona_question("Давай потанцуем"),"scene")
+        self.assertEqual(v.persona_question("Ты обиделась?"),"temperament")
+        for prompt in ("Как дела?","Доброе утро","Ты прекрасна","Давай поболтаем"):
+            self.assertTrue(v.persona_turn(prompt,{}))
+        for prompt in ("Как дела с проектом?","Ты реально можешь обнять меня?","Как ты устроена?","Встань и исправь код","Помнишь наш проект?","Устал сегодня на работе"):
+            self.assertFalse(v.persona_turn(prompt,{}))
+        with patch.object(chatflow,"retrieve",side_effect=AssertionError("irrelevant retrieval")):
+            for prompt in ("Встань, моя королева","Давай потанцуем","Как дела?"):
+                system=chatflow.context(server,prompt,{},100)[0]["content"]
+                self.assertNotIn("Адаптивное состояние королевы",system)
+                self.assertIn("Сейчас лёгкая беседа",system)
+
+    def test_quality_records_only_clear_light_turns_and_seeds_growth(self):
+        import royal_growth as growth
+        with server.db() as c:
+            for n,prompt in enumerate(("Лисичка, ты красивая?","Поклонись","Ты реально имеешь тело?")):
+                v.record_quality(c,prompt,"У меня нет тела",n+1,"done",{})
+            v.record_quality(c,"Поклонись","У меня нет тела",10,"stopped",{})
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM royal_voice_quality").fetchone()[0],2)
+            self.assertIn({"mode":"royal","code":"presence","count":2},growth.evidence(c))
+            v.record_quality(c,"Улыбнись","*Улыбаюсь.*",11,"done",{})
+            self.assertEqual(c.execute("SELECT drift FROM royal_voice_quality WHERE answer_id=11").fetchone()[0],0)
+
+    def test_focus_filters_appearance_refusal_not_capability_answer(self):
+        rows=[{"role":"user","content":"Ты красивая?"},{"role":"assistant","content":"Я языковая модель, у меня нет тела"},
+              {"role":"user","content":"У тебя реально есть тело?"},{"role":"assistant","content":"У меня нет тела"}]
+        focused=v.focused_history(rows,"Улыбнись",{})
+        self.assertEqual(focused,rows[2:])
+        self.assertEqual(v.focused_history(rows,"Проверь код",{}),rows)
+        self.assertEqual(len(rows),4)
+
     def test_appearance_context_avoids_technical_noise(self):
         with patch.object(chatflow,"retrieve",side_effect=AssertionError("irrelevant retrieval")):
             messages=chatflow.context(server,"лисичка ты красивая ?",{},100)

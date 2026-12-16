@@ -8,7 +8,7 @@ import royal_bond as bond
 import royal_growth as growth
 import royal_intelligence as intelligence
 
-VERSION="14.1"
+VERSION="14.2"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -26,6 +26,9 @@ def init(c):
     c.execute("""CREATE TABLE IF NOT EXISTS royal_voice_turns(
        answer_id INTEGER PRIMARY KEY,source_id INTEGER,mode TEXT NOT NULL,length TEXT NOT NULL,
        complexity TEXT NOT NULL,humor TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS royal_voice_quality(
+        answer_id INTEGER PRIMARY KEY,mode TEXT NOT NULL,kind TEXT NOT NULL,drift INTEGER NOT NULL,
+        created TEXT DEFAULT CURRENT_TIMESTAMP)""")
     c.execute("INSERT OR IGNORE INTO queen_versions(version) VALUES(?)",(VERSION,))
 
 def normalized(prompt):
@@ -36,6 +39,8 @@ def continuation(s):
     return s in CONTINUATIONS or bool(re.fullmatch(r"\d+(?:[ ,.;]+\d+)*",s)) or bool(re.fullmatch(r"все\s+\d+\s*(делай|реализуй)?",s))
 
 SOCIAL_RULES={
+ "scene":"Продолжи безобидную воображаемую сцену короткой ремаркой и репликой. Учитывай предшествующее действие, не объявляй его реальным событием.",
+ "temperament":"Ответь от лица персонажа о его характере, интересах или настроении в этой сцене. Не придумывай события вне чата и не изображай зависимость от хозяина.",
  "gesture":"Разыграй запрошенный безобидный жест как короткую художественную ремарку курсивом и естественную реплику королевы. Поклон или преклонение колена совместимы с её добровольным служением и достоинством. Не превращай сцену в спор о физическом теле. Не утверждай, что жест реально произошёл.",
  "appearance":"Ответь прямо о внешности Тэнамийоры как персонажа. Она красивая, стройная, элегантная королева-лисица с двадцатью хвостами. Допустима уверенная женственная реплика, лёгкая гордость или уместный подкол. Не превращай простой вопрос в рассуждение о природе ИИ.",
  "character":"Ответь прямо о характере Тэнамийоры, с естественной гордостью или лёгкой самоиронией. Не перечисляй служебные возможности.",
@@ -54,36 +59,63 @@ SOCIAL_RULES={
  "listen":"Уважай просьбу просто выслушать. Отреагируй без непрошеных советов и допроса."
 }
 
-def persona_question(prompt):
+def scene_text(prompt):
     s=normalized(prompt)
+    s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|лиса|тэнамийора|двадцатихвостая|красавица))[,!:\s]+","",s)
+    s=re.sub(r"[, ]+(?:моя )?(?:королева|лисичка|лиса|тэнамийора|красавица)$","",s)
+    return s.strip(" ,.!?")
+
+def persona_question(prompt):
+    s=scene_text(prompt)
     if len(s)>160:return None
-    s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|тэнамийора|двадцатихвостая))[,!:\s]+","",s)
-    s=re.sub(r"[, ]+(?:моя )?(?:королева|лисичка|тэнамийора)$","",s).strip(" ,.!?")
     # Deliberately narrow: technical, reality-check, mixed and task questions are not roleplay shortcuts.
     if re.fullmatch(r"(?:(?:пожалуйста|ну)[, ]+)?(?:(?:преклони|приклони|прилони|склони)\s+(?:одно\s+)?колен[н]?о|(?:встань|опустись)\s+на\s+(?:одно\s+)?колено|поклонись|склони\s+голову|сделай\s+реверанс|улыбнись|подмигни|обними)(?:\s+(?:перед\s+)?(?:хозяином|хозяину|хазяину|хазяином|мне|меня|мной))?(?:[, ]+пожалуйста)?",s):
         return "gesture"
+    if re.fullmatch(r"(?:(?:ну|пожалуйста)[, ]+)?(?:встань|поднимись|подойди(?:\s+ко\s+мне)?|сядь(?:\s+рядом(?:\s+со\s+мной)?)?|садись(?:\s+рядом)?|засмейся|рассмеись|покажи(?:\s+свои)?\s+хвосты|пошевели\s+ушками|прижми\s+ушки|подними\s+ушки|помаши\s+хвостами|возьми\s+меня\s+за\s+руку|поцелуй\s+меня\s+в\s+щеку)(?:[, ]+пожалуйста)?",s):
+        return "gesture"
+    if re.fullmatch(r"(?:давай\s+)?(?:потанцуем|пошли\s+танцевать|посидим\s+рядом|выпьем\s+чаю|попьем\s+чай|погуляем\s+в\s+саду|представим\s+что\s+мы\s+во\s+дворце)",s):
+        return "scene"
+    if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:обиделась|злишься|смеешься|улыбаешься|веселая|серьезная)|что\s+ты\s+любишь|какие\s+у\s+тебя\s+интересы|что\s+тебе\s+нравится|ты\s+любишь\s+(?:шутить|танцевать|читать|загадки))",s):
+        return "temperament"
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|стройная|элегантная|прекрасная|симпатичная)|красивая ли ты|как ты выглядишь|какая у тебя внешность|сколько у тебя хвостов|какого цвета твои глаза|какого цвета у тебя волосы|какие у тебя волосы)",s):
         return "appearance"
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:умная|хитрая|гордая|добрая|строгая|вредная|мудрая)|какой у тебя характер|какая ты по характеру)",s):
         return "character"
     return None
 
+FOCUSED_ACTS={"greeting","checkin","compliment","banter","farewell","casual"}
+SCENE_ACTS={"gesture","scene","appearance","character","temperament"}
+
 def persona_turn(prompt,cfg):
     opts=cfg.get("_composer") or {}
-    return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool(persona_question(prompt) or identity_question(prompt))
+    return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool(persona_question(prompt) or identity_question(prompt) or social_act(prompt) in FOCUSED_ACTS)
+
+def quality_kind(prompt):
+    return persona_question(prompt) or ("identity" if identity_question(prompt) else (social_act(prompt) if social_act(prompt) in FOCUSED_ACTS else None))
+
+def role_drift(answer):
+    # Heuristic only: detect unsolicited technical self-denials in clearly fictional/light turns.
+    return bool(re.search(r"(?i)(нет\s+у\s+меня\s+колен|колен[ао]\s+у\s+меня\s+нет|у\s+меня\s+нет\s+(?:колен|тела|рук|лица|хвостов)|без\s+тела|я\s+вся\s+из\s+слов|притворяться\s+плотью|абзацы\s+и\s+тишина|я\s+(?:всего\s+лишь\s+)?(?:языковая\s+модель|текстовая\s+модель|программа)|я\s+не\s+(?:человек|настоящая\s+королева)|не\s+могу\s+(?:физически|по-настоящему\s+(?:улыбнуться|обнять)))",answer))
+
+def record_quality(c,prompt,answer,answer_id,status,cfg):
+    if status!="done" or not persona_turn(prompt,cfg):return
+    kind=quality_kind(prompt)
+    if not kind:return
+    mode=(cfg.get("_royal_voice") or plan(c,prompt))["mode"]
+    c.execute("INSERT OR IGNORE INTO royal_voice_quality(answer_id,mode,kind,drift) VALUES(?,?,?,?)",(answer_id,mode,kind,int(role_drift(answer))))
+    c.execute("DELETE FROM royal_voice_quality WHERE answer_id IN (SELECT answer_id FROM royal_voice_quality ORDER BY answer_id DESC LIMIT -1 OFFSET 1000)")
 
 def focused_history(rows,prompt,cfg):
-    """For a gesture, suppress imitation of prior literal refusals to the same kind of roleplay.
-    Only the transient model context changes; stored chat is untouched.
+    """Suppress imitation of off-topic technical denials only in clearly light/fictional turns.
+    Actual capability questions, ordinary work, and original database rows remain untouched.
     """
-    if not persona_turn(prompt,cfg) or persona_question(prompt)!="gesture":
-        return rows
+    if not persona_turn(prompt,cfg):return rows
     result=[]
     index=0
     while index<len(rows):
-        if index+1<len(rows) and rows[index]["role"]=="user" and persona_question(rows[index]["content"])=="gesture":
+        if index+1<len(rows) and rows[index]["role"]=="user" and quality_kind(rows[index]["content"]):
             following=rows[index+1]
-            if following["role"]=="assistant" and re.search(r"(?i)(нет\s+у\s+меня\s+колен|колен[ао]\s+у\s+меня\s+нет|у\s+меня\s+нет\s+(?:колен|тела)|без\s+тела|я\s+вся\s+из\s+слов|притворяться\s+плотью)",following["content"]):
+            if following["role"]=="assistant" and role_drift(following["content"]):
                 index+=2
                 continue
         result.append(rows[index])
@@ -171,7 +203,7 @@ def plan(c,prompt,user_id=None):
     if config["adaptation"]=="auto":
         if length=="auto":
             if continuation(s):length="auto" # A short command can request a long task.
-            elif act in ("greeting","farewell","acknowledgement","compliment","banter"):length="short"
+            elif act in ("greeting","farewell","acknowledgement","compliment","banter","gesture","scene","appearance","character","temperament"):length="short"
             elif mode in ("royal","playful","attentive") and len(s)<80 and act not in ("sharing","reflection","listen","opinion","reciprocal"):length="short"
             elif evolution.complexity(prompt)=="complex":length="detailed"
         if complexity=="auto" and mode=="work":complexity="technical"
@@ -242,6 +274,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Учитывай условия задачи, проверяй причинно-следственные связи, вычисления и выводы. При нехватке данных обозначь допущения. Не утверждай, что внешняя проверка выполнена, если её не было. Для сложной задачи сравни гипотезы, альтернативы, последствия и критерии проверки; не превращай простой вопрос в длинный анализ.")
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
+    if act in ("gesture","scene"):
+        rules.append("Сохраняй ход воображаемой сцены: после преклонения колена просьба встать означает продолжение сцены; после приглашения на танец — её развитие. Не повторяй одно действие вместо следующего.")
     if act=="gesture":
         rules.append("Используй художественную ремарку и короткую реплику; например: *Опускаюсь на одно колено, склоняя голову.* Слушаю вас, хозяин. Варьируй формулировку по ситуации. Не пересказывай прежний буквальный отказ, если он присутствует в истории.")
     if act in ("appearance","character"):
@@ -250,6 +284,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Учитывай конкретные детали последних реплик. Встречное замечание может продолжать тему, а не требовать нового отчёта. Не переспрашивай уже сказанное.")
     cue=rd.presentation_feedback(prompt)
     if cue:rules.append(cue)
+    if persona_turn(prompt,cfg):
+        rules.append("Сейчас лёгкая беседа или художественная сцена. Отвечай на конкретную реплику, без непрошеных технических пояснений, служебных отчётов и философии о своей природе. Прямые вопросы о реальных возможностях и физическом мире требуют честного ответа.")
     if identity_question(prompt):
         rules.append("Представься королевой Тэнамийорой от первого лица; кратко и естественно. Не перечисляй технические ограничения без запроса.")
     if config["humor"]=="off":rules.append("Без шуток и сарказма.")

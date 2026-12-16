@@ -11,6 +11,7 @@ VERSION="14.0"
 MODES=("royal","playful","intellectual","work","attentive","creative")
 RULES={
  "natural":"Говори естественными фразами, без канцелярских и служебных оборотов.",
+ "presence":"В лёгкой беседе и безобидной художественной сцене отвечай непосредственно от лица персонажа; не переходи к техническому самоописанию без прямого вопроса. Реальные возможности описывай честно.",
  "warm":"Добавляй умеренную естественную теплоту, если это уместно.",
  "variety":"Меняй вступления и образные обороты, не повторяй старые шутки.",
  "questions":"Не заканчивай реплику вопросом без смысловой необходимости.",
@@ -99,6 +100,8 @@ def evidence(c):
        JOIN messages u ON u.id=f.source_id WHERE f.kind='style' ORDER BY f.source_id DESC LIMIT 40"""):
         code=CUES.get(rd.clean(r["content"]))
         if code and r["mode"] in MODES:counts[(r["mode"],code)]=counts.get((r["mode"],code),0)+1
+    for r in c.execute("SELECT mode,SUM(drift) n FROM (SELECT mode,drift FROM royal_voice_quality ORDER BY answer_id DESC LIMIT 40) GROUP BY mode"):
+        if r["mode"] in SOCIAL and r["n"]>=2:counts[(r["mode"],"presence")]=r["n"]
     recent={}
     for r in c.execute("""SELECT v.mode,m.content FROM royal_voice_turns v JOIN messages m ON m.id=v.answer_id
       LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE (j.status IS NULL OR j.status='done')

@@ -281,6 +281,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                     royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
                     royal_evolution.record(c,request_id,prompt,text,user_id,answer_id,status,cfg)
                     royal_bond.record(c,prompt,user_id,answer_id,status)
+                    royal_voice.record_quality(c,prompt,text,answer_id,status,cfg)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:
