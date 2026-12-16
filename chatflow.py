@@ -356,7 +356,7 @@ def sync(core,body):
         c.execute("BEGIN")
         revision=c.execute("SELECT revision FROM ui_revision WHERE id=1").fetchone()[0]
         job=c.execute("SELECT status,error FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone() if request_id else None
-        active=bool(c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone())
+        active=core.CHAT_LOCK.locked() or bool(c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone())
         response={"revision":revision,"active":active,"request_status":job["status"] if job else ("missing" if request_id else ""), "changed":since!=revision}
         if since==revision:
             return response

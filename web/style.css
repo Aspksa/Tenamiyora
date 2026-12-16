@@ -231,3 +231,7 @@ main { grid-template-columns:minmax(230px,clamp(28%,34%,38%)) minmax(0,1fr); }
 }
 @media(max-width:720px) { main { grid-template-columns:1fr; } .atlas { border-bottom:0; } .chat { padding:14px 12px; } }
 @media(prefers-reduced-motion:reduce) { .msg.arriving,.msg .text-emerge { animation:none; } }
+
+.free-panel { display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#100d08; }
+.free-toggle { display:flex;align-items:center;gap:10px;color:var(--text);font-size:13px; }
+.free-toggle input { width:16px;height:16px;flex:none;accent-color:var(--gold); }

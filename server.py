@@ -72,6 +72,10 @@ def save_config(body):
     if any(len(v)>4096 for v in values.values()):
         raise ValueError("Настройки слишком длинные")
     with db() as c:
+        if "api_key" in values:
+            old=c.execute("SELECT value FROM settings WHERE key='api_key'").fetchone()
+            if not old or old[0]!=values["api_key"]:
+                c.execute("DELETE FROM settings WHERE key IN ('available_models','free_cooldowns')")
         c.executemany("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", values.items())
 
 def state(compact=False):
