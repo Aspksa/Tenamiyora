@@ -18,12 +18,16 @@ COMMANDS={
 STARTERS={
  "royal":(
   "Хозяин, как насчёт небольшой беседы без особого повода?",
+  "Хозяин, как насчёт мысленного эксперимента: что бы вы изобрели, если бы не было ограничений?",
+  "Хозяин, можем поговорить о книгах, путешествиях или просто о прошедшем дне.",
   "Хозяин, о чём вам сегодня было бы интересно поговорить?",
   "Хозяин, предлагаю на минутку сменить тему. Что-нибудь интересное случилось сегодня?",
  ),
  "playful":(
   "Хозяин, объявляю перерыв на несерьёзные разговоры — если у вас есть настроение.",
   "Хозяин, как насчёт маленькой загадки или просто хорошей шутки?",
+  "Хозяин, небольшая загадка: что можно держать, не касаясь руками? Можете ответить, если захотите.",
+  "Хозяин, есть настроение сыграть в ассоциации? Начну со слова «звезда».",
  ),
  "work":(
   "Хозяин, если хочется отвлечься от дел, можем немного поболтать о чём-нибудь другом.",
@@ -31,6 +35,8 @@ STARTERS={
  ),
  "creative":(
   "Хозяин, если вам хочется, можем пофантазировать над какой-нибудь новой историей.",
+  "Хозяин, представляете историю, где самый мудрый советник неожиданно ошибается? Интересный поворот для сюжета.",
+  "Хозяин, можем придумать необычный мир — например, королевство, где магия зависит от музыки.",
  ),
 }
 
@@ -76,7 +82,8 @@ def maybe_send(c,now=None,hour=None):
     kind=mode if mode in STARTERS else "royal"
     options=STARTERS[kind]
     previous={r[0] for r in c.execute("SELECT m.content FROM initiative_messages i JOIN messages m ON m.id=i.message_id ORDER BY i.message_id DESC LIMIT 8")}
-    fresh=[item for item in options if item not in previous] or list(options)
+    fresh=[item for item in options if item not in previous]
+    if not fresh:return None
     content=fresh[state["total"]%len(fresh)]
     # Transaction is serialized with normal chat. Never manufacture a user turn.
     mid=c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(content,)).lastrowid

@@ -63,7 +63,8 @@ def search(c,query,before=None,limit=12,role=None):
           [expr,ceiling,*role_args]).fetchall()
     except sqlite3.OperationalError:
         rows=[]
-        for r in c.execute("SELECT "+cols+" FROM messages m"+joins+" WHERE "+where+" ORDER BY m.id DESC",[ceiling,*role_args]):
+    if not rows:
+        for r in c.execute("SELECT "+cols+" FROM messages m"+joins+" WHERE "+where+" ORDER BY m.id DESC LIMIT 3000",[ceiling,*role_args]):
             if any(x in rd.clean(r["content"]) for x in tokens):
                 rows.append(r)
                 if len(rows)>=120:break

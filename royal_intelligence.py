@@ -2,6 +2,7 @@
 import json
 import time
 import threading
+import hashlib
 from datetime import datetime, timezone
 import royal_bond as bond
 import royal_dialogue as rd
@@ -14,6 +15,7 @@ VERSION="14.0"
 SUITE="logic-v1"
 INTERVAL=7*86400
 LOCK=threading.Lock()
+last_local=None
 TASKS=[
  ("arithmetic","Вычисли 37*14-18.","500"),
  ("logic","Все A являются B. Ни один B не является C. Может ли A быть C? Ответ да или нет.","нет"),
@@ -34,6 +36,9 @@ def init(c):
     CREATE TABLE IF NOT EXISTS intelligence_daily(day TEXT PRIMARY KEY,memories INTEGER NOT NULL,links INTEGER NOT NULL,
       conflicts INTEGER NOT NULL,episodes INTEGER NOT NULL,approved INTEGER NOT NULL,rejected INTEGER NOT NULL,rules INTEGER NOT NULL);
     """)
+    cols={r[1] for r in c.execute("PRAGMA table_info(intelligence_checks)")}
+    for name in ("variant","signature"):
+        if name not in cols:c.execute("ALTER TABLE intelligence_checks ADD COLUMN "+name+" TEXT NOT NULL DEFAULT ''")
     c.execute("INSERT OR IGNORE INTO queen_versions(version) VALUES(?)",(VERSION,))
 
 def recover(c):
@@ -72,7 +77,12 @@ def daily(c,now=None):
     h=living_memory.health(c)
     counts=dict(c.execute("SELECT outcome,COUNT(*) FROM intelligence_cases GROUP BY outcome"))
     rules=growth.snapshot(c)["active"]
-    c.execute("INSERT OR REPLACE INTO intelligence_daily VALUES(?,?,?,?,?,?,?,?)",(day,h["memories"],h["links"],h["conflicts"],h["episodes"],counts.get("approved",0),counts.get("rejected",0),rules))
+    c.execute("""INSERT INTO intelligence_daily VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(day) DO UPDATE SET
+       memories=excluded.memories,links=excluded.links,conflicts=excluded.conflicts,episodes=excluded.episodes,
+       approved=excluded.approved,rejected=excluded.rejected,rules=excluded.rules
+       WHERE memories<>excluded.memories OR links<>excluded.links OR conflicts<>excluded.conflicts OR
+       episodes<>excluded.episodes OR approved<>excluded.approved OR rejected<>excluded.rejected OR rules<>excluded.rules""",
+       (day,h["memories"],h["links"],h["conflicts"],h["episodes"],counts.get("approved",0),counts.get("rejected",0),rules))
     c.execute("DELETE FROM intelligence_daily WHERE day IN (SELECT day FROM intelligence_daily ORDER BY day DESC LIMIT -1 OFFSET 180)")
 
 def grade(raw):
@@ -85,12 +95,16 @@ def grade(raw):
 def run_once(core,now=None):
     """One synthetic request per week, with existing Free Only authorization. No personal data."""
     if not LOCK.acquire(blocking=False):return False
-    run=None;model="";status="error";score=None;details={}
+    global last_local
+    run=None;model="";status="error";score=None;details={};variant="";signature=""
     try:
         if core.CHAT_LOCK.locked() or core.UPDATE_LOCK.locked() or growth.LOCK.locked():return False
         now=int(time.time()) if now is None else int(now)
         with core.db() as c:
-            consolidate(c);daily(c,now)
+            marker=(c.execute("SELECT revision FROM ui_revision WHERE id=1").fetchone()[0],now//3600)
+            if last_local!=marker:
+                consolidate(c);daily(c,now)
+                last_local=marker
             if not growth.enabled(c):return False
             last=c.execute("SELECT max(started) FROM intelligence_checks").fetchone()[0]
             if last is not None and now-last<INTERVAL:return False
@@ -110,8 +124,16 @@ def run_once(core,now=None):
         model=ranked[0]["id"]
         with core.db() as c:
             if not growth.enabled(c):status="paused";return False
+            config=rd.settings(c)
+            codes=sorted({code for mode in growth.REASONING for code,_ in growth.active(c,mode,config) if code in growth.COGNITIVE})
+            signature=hashlib.sha256(json.dumps(codes).encode()).hexdigest()[:16] if codes else ""
+            prior=c.execute("SELECT variant FROM intelligence_checks WHERE model=? AND suite=? AND status='done' ORDER BY id DESC LIMIT 1",(model,SUITE)).fetchone()
+            # One request per week: alternate the unchanged baseline and the active cognitive policy.
+            variant="adapted" if codes and (not prior or prior[0]!="adapted") else "baseline"
+            policy=" ".join(growth.RULES[code] for code in codes) if variant=="adapted" else ""
+            if variant=="baseline":signature=""
         if core.config().get("api_key")!=cfg["api_key"] or core.CHAT_LOCK.locked() or core.UPDATE_LOCK.locked():status="deferred";return False
-        payload={"model":model,"messages":[{"role":"system","content":"Реши независимые контрольные задачи. Верни строго JSON: ключи задач, значения — короткие строки ответов без объяснений."},{"role":"user","content":json.dumps({k:q for k,q,_ in TASKS},ensure_ascii=False)}],"max_completion_tokens":256}
+        payload={"model":model,"messages":[{"role":"system","content":"Реши независимые контрольные задачи. Верни строго JSON: ключи задач, значения — короткие строки ответов без объяснений. "+policy},{"role":"user","content":json.dumps({k:q for k,q,_ in TASKS},ensure_ascii=False)}],"max_completion_tokens":256}
         result=core.cloud("/chat/completions",payload,key=cfg["api_key"])
         details=grade(result["choices"][0]["message"]["content"])
         score=sum(details.values());status="done"
@@ -123,11 +145,11 @@ def run_once(core,now=None):
         try:
             if run is not None:
                 with core.db() as c:
-                    c.execute("UPDATE intelligence_checks SET model=?,status=?,score=?,details=? WHERE id=?",(model,status,score,json.dumps(details),run))
+                    c.execute("UPDATE intelligence_checks SET model=?,status=?,score=?,details=?,variant=?,signature=? WHERE id=?",(model,status,score,json.dumps(details),variant,signature,run))
                     c.execute("DELETE FROM intelligence_checks WHERE id IN (SELECT id FROM intelligence_checks ORDER BY id DESC LIMIT -1 OFFSET 52)")
         finally:LOCK.release()
 
 def snapshot(c):
     return {"cases":dict(c.execute("SELECT outcome,COUNT(*) FROM intelligence_cases GROUP BY outcome")),
-      "checks":[dict(r) for r in c.execute("SELECT started,model,suite,status,score,total FROM intelligence_checks ORDER BY id DESC LIMIT 12")][::-1],
+      "checks":[dict(r) for r in c.execute("SELECT started,model,suite,status,score,total,variant,signature FROM intelligence_checks ORDER BY id DESC LIMIT 12")][::-1],
       "daily":[dict(r) for r in c.execute("SELECT * FROM intelligence_daily ORDER BY day DESC LIMIT 30")][::-1]}

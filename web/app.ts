@@ -764,8 +764,9 @@ function renderQueen(data:QueenData){
           qLine(chart,name,d.daily[d.daily.length-1][key]);qSpark(chart,d.daily.map((r:any)=>r[key]));
         }
       }else chart.append(qNode('small','Ожидание первого локального снимка.'));
+      if(last){const group=checks.filter((r:any)=>r.model===last.model&&r.suite===last.suite&&r.variant===last.variant&&r.signature===last.signature);const perf=qSection(sec,'Контрольные результаты одной модели');qLine(perf,last.model,last.score+'/'+last.total);qSpark(perf,group.map((r:any)=>r.score));perf.append(qNode('small',(last.variant==='adapted'?'С адаптивными правилами':'Базовая проверка')+' · '+group.length+' наблюдений'));}
       qFold(sec,'Контрольные задачи и опыт',body=>{
-        for(const r of d.checks||[])qLine(body,new Date(r.started*1000).toLocaleDateString('ru-RU'),r.model+' · '+(r.status==='done'?r.score+'/'+r.total:r.status));
+        for(const r of d.checks||[])qLine(body,new Date(r.started*1000).toLocaleDateString('ru-RU'),r.model+' · '+(r.variant==='adapted'?'адаптация':'база')+' · '+(r.status==='done'?r.score+'/'+r.total:r.status));
         body.append(qNode('small','Синтетические задания проверяют конкретную бесплатную модель, не измеряют IQ и не доказывают рост личности. Одобрение решений — обратная связь пользователя.'));
       });
     }

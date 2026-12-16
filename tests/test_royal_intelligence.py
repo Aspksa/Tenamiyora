@@ -45,6 +45,24 @@ class IntelligenceTests(unittest.TestCase):
             self.assertEqual(cloud.call_args.args[1]["model"],"free/model")
         with server.db() as c:self.assertEqual(i.snapshot(c)["checks"][-1]["score"],6)
 
+    def test_adapted_then_baseline(self):
+        with server.db() as c:
+            for n in range(5):
+                c.execute("INSERT INTO royal_experience(event_id,intent,complexity,status,model,agent,skill) VALUES(?,'work','normal','done','paid','','')",(str(n),))
+            c.execute("INSERT INTO growth_rules VALUES('work','verify',1,?,1)",(int(time.time()),))
+        freefirst.store(server,"available_models",{"checked":time.time(),"cards":[{"id":"free/model","role":"llm","context":100,"features":[]}]})
+        response={"choices":[{"message":{"content":json.dumps({k:a for k,_,a in i.TASKS})}}]}
+        now=int(time.time())
+        with patch.object(freefirst,"prices",return_value={"ok":True,"ids":["free/model"]}),patch.object(server,"cloud",return_value=response) as cloud:
+            self.assertTrue(i.run_once(server,now))
+            self.assertIn("сопоставь выводы",cloud.call_args.args[1]["messages"][0]["content"])
+            self.assertTrue(i.run_once(server,now+i.INTERVAL))
+            self.assertNotIn("сопоставь выводы",cloud.call_args.args[1]["messages"][0]["content"])
+        with server.db() as c:
+            checks=i.snapshot(c)["checks"]
+            self.assertEqual([r["variant"] for r in checks],["adapted","baseline"])
+            self.assertTrue(checks[0]["signature"])
+
     def test_no_free_no_call(self):
         with server.db() as c:
             for n in range(5):
