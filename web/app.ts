@@ -1,4 +1,4 @@
-type Message = {id:number;role:string;content:string;dialogue_mode?:string;initiative?:number;local_repair?:number;status?:string;error?:string;request_id?:string};
+type Message = {id:number;user_id?:number;role:string;content:string;dialogue_mode?:string;initiative?:number;local_repair?:number;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
 type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
@@ -259,6 +259,15 @@ function dialogueMode(value:unknown){
 function messageCrown(){
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','message-crown');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(ns,'path');p.setAttribute('d','m3 7 4 4 5-7 5 7 4-4-2.5 10h-13ZM6 20h12');svg.append(p);return svg;
 }
+function restoreFailedText(userId:number){
+  const source=messageCache.get(userId),input=el<HTMLTextAreaElement>('prompt');
+  if(!source||source.role!=='user'){notice('Загрузите исходное сообщение в истории.');return;}
+  if(pending||sending||uploading||active||updating||input.value||attachments.length){
+    notice('Сначала завершите текущую отправку или освободите поле ввода.');return;
+  }
+  input.value=source.content;resizeComposer();input.focus();
+  notice('Восстановлен только текст. Проверьте модель и вложения перед отправкой.');
+}
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
   if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative&&old.local_repair===m.local_repair)return;
@@ -277,6 +286,15 @@ function renderMessage(m:Message){
   if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'){markdown(body as HTMLElement,m.content,m.status!=='running');}else body.textContent=m.content;}
   const error=row.lastElementChild!;
   error.textContent=m.error||(m.local_repair?'Локальная художественная ремарка':m.initiative?'Начала разговор сама':'');
+  if(m.status==='error'&&m.role==='assistant'&&m.user_id){
+    if(m.error==='Cloud.ru: HTTP 500 · Ошибка API. Автоматического повтора нет.'){
+      error.textContent='Cloud.ru: HTTP 500 · Внутренняя ошибка сервера. Попробуйте позже или выберите другую модель. Автоматического повтора нет.';
+    }
+    const restore=document.createElement('button');
+    restore.type='button';restore.className='restore-text';restore.textContent='Вернуть текст в черновик';
+    restore.onclick=()=>restoreFailedText(m.user_id!);
+    error.append(restore);
+  }
   row.classList.toggle('initiative-message',!!m.initiative||!!m.local_repair);
   row.classList.toggle('generating',m.status==='running');
   if(m.role==='assistant'){row.dataset.dialogueMode=dialogueMode(m.dialogue_mode);row.dataset.answerStatus=m.status||'done';}

@@ -107,3 +107,16 @@ test('gradient paths split at missing days and preserve isolated measurements',(
   assert.match(fills[0].attrs.d,/ C/);
   assert.match(fills[1].attrs.d,/ Z$/);
 });
+
+test('failed reply restores only text and preserves existing drafts',()=>{
+  const input={value:'draft',focus(){}};
+  const ctx={el:()=>input,notice:()=>{},resizeComposer:()=>{},messageCache:new Map([[2,{role:'user',content:'original'}]]),
+    pending:null,sending:false,uploading:false,active:false,updating:false,attachments:[]};
+  const restore=runInNewContext(source.slice(source.indexOf('function restoreFailedText('),
+    source.indexOf('function renderMessage('))+';restoreFailedText',ctx);
+  restore(2);
+  assert.equal(input.value,'draft');
+  input.value='';
+  restore(2);
+  assert.equal(input.value,'original');
+});

@@ -243,7 +243,11 @@ def stream(core,cfg,messages):
     except urllib.error.HTTPError as e:
         if cfg.get("free_first")=="1":
             freefirst.cooldown(core,cfg["model"],e.code)
-        hint={401:"Проверьте API-ключ",403:"Проверьте права ключа",404:"Модель недоступна",429:"Лимит запросов; повторите позже",503:"Модель временно недоступна"}.get(e.code,"Ошибка API")
+        if e.code in (500,502,503,504):
+            reason={500:"Внутренняя ошибка сервера",502:"Ошибка шлюза",503:"Сервис временно недоступен",504:"Шлюз не дождался ответа"}[e.code]
+            raise ValueError(f"Cloud.ru: HTTP {e.code} · {reason} ({cfg['model'][:120]}). "
+                             "Попробуйте позже или выберите другую модель. Автоматического повтора нет.") from None
+        hint={401:"Проверьте API-ключ",403:"Проверьте права ключа",404:"Модель недоступна",429:"Лимит запросов; повторите позже"}.get(e.code,"Ошибка API")
         raise ValueError("Cloud.ru: HTTP "+str(e.code)+" · "+hint+". Автоматического повтора нет.") from None
     except (OSError,TimeoutError):
         raise ValueError("Соединение с Cloud.ru прервано. Повторный платный запрос не отправлен.") from None
@@ -390,7 +394,7 @@ def start(core,body):
         raise
 
 def page(c,before=None,limit=40):
-    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id"
+    query="SELECT m.*,j.status,j.error,j.request_id,j.user_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id"
     if before is None:
         rows=c.execute(query+" ORDER BY m.id DESC LIMIT ?",(limit,)).fetchall()
     else:
@@ -465,7 +469,7 @@ def sync(core,body):
             rows=page(c)
         else:
             ids=[row[0] for row in changes]
-            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
+            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,j.user_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
         cfg=dict(c.execute("SELECT key,value FROM settings"))
         response.update(reset=reset,messages=rows,configured=bool(cfg.get("api_key")),counts={name:c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] for name in ("messages","memories")})
         return response

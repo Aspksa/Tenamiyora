@@ -11,6 +11,18 @@ class FreeTests(unittest.TestCase):
         p=patch.object(server,"DATA",Path(tmp.name));p.start();self.addCleanup(p.stop)
         server.init()
         server.save_config({"api_key":"key","model":"paid","free_first":True,"embedding_model":"paid-embed"})
+    def test_server_failures_never_replay(self):
+        from urllib.error import HTTPError
+        for code in (500,502,503,504):
+            cfg=dict(server.config(),model="sample-"+str(code))
+            failure=HTTPError("https://example.invalid",code,"test",{},None)
+            with patch("urllib.request.urlopen",side_effect=failure) as post:
+                with self.assertRaisesRegex(ValueError,"HTTP "+str(code)+".*sample-"+str(code)):
+                    list(chatflow.stream(server,cfg,[]))
+                post.assert_called_once()
+            self.assertIn(cfg["model"],freefirst.get(server.config(),"free_cooldowns",{}))
+            self.assertEqual(server.config()["model"],"paid")
+
     def test_parse_conservative(self):
         html="<table><tr><td>A/model</td><td>LLM</td><td>JSON Бесплатно, модель в стадии Preview</td></tr><tr><td>B/model</td><td>LLM</td><td>Выходные токены бесплатно</td></tr></table>"
         self.assertEqual(freefirst.parse_free(html),["A/model"])

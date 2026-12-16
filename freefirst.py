@@ -113,7 +113,7 @@ def route(core,cfg):
     return dict(cfg,model=ranked[0]["id"],embedding_model="")
 
 def cooldown(core,model,code):
-    if code not in (404,429,503):
+    if code not in (404,429,500,502,503,504):
         return
     with LOCK:
         values=get(core.config(),"free_cooldowns",{})

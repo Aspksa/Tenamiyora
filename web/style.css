@@ -814,3 +814,4 @@ body.chat-focus #messages { --reading-width:min(100%,70ch); }
 @container palace (max-width:380px){
   #queen-dialog .queen-main-chart .crown-switch button{font-size:12px;padding:5px 6px}
 }
+.msg .restore-text{display:block;margin:8px 0;padding:6px 12px;color:#ffe1a0;font-size:13px;border:1px solid #806331;border-radius:8px;background:#21190d}
