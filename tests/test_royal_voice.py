@@ -202,6 +202,32 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(v.focused_history(rows,"Проверь код",{}),rows)
         self.assertEqual(len(rows),4)
 
+    def test_hand_gestures_compositional_and_real_world_separation(self):
+        for prompt in ("дай свою руку","Лисичка, дай мне свою руку","Протяни ладонь","Подай правую руку хозяину","Положи свою ладонь в мою ладонь","Возьми меня за руку","Можно взять твою руку?","Пожалуйста, протяни мне левую руку","А теперь дай руку, пожалуйста","Пожми мою руку"):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(v.hand_gesture(prompt))
+                self.assertEqual(v.persona_question(prompt),"gesture")
+                self.assertTrue(v.persona_turn(prompt,{}))
+        for prompt in ("У тебя есть настоящая рука?","Ты физически можешь дать руку?","Дай руку и проверь код","Рука болит, что делать?","Дай руку помощи с проектом","Дай мне руку робота из каталога"):
+            self.assertFalse(v.persona_turn(prompt,{}),prompt)
+        self.assertFalse(v.persona_turn("Дай свою руку",{"_composer":{"attachments":["file"]}}))
+
+    def test_hand_refusal_not_reused_in_scene(self):
+        refusal="Тэнамийора не протягивает ладони — ей нечего протянуть. Не рука — то, что у меня вместо неё."
+        self.assertTrue(v.role_drift(refusal))
+        with server.db() as c:
+            c.execute("INSERT INTO messages(role,content) VALUES('user','дай свою руку')")
+            c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(refusal,))
+            c.execute("INSERT INTO messages(role,content) VALUES('user','У тебя есть реальное тело?')")
+            c.execute("INSERT INTO messages(role,content) VALUES('assistant','У меня нет тела')")
+        with patch.object(chatflow,"retrieve",side_effect=AssertionError("irrelevant retrieval")):
+            messages=chatflow.context(server,"дай свою руку",{},100)
+        self.assertIn("Протягиваю вам ладонь",messages[0]["content"])
+        self.assertNotIn("Адаптивное состояние королевы",messages[0]["content"])
+        self.assertFalse(any(m["content"]==refusal for m in messages[1:]))
+        self.assertTrue(any(m["content"]=="У меня нет тела" for m in messages[1:]))
+        with server.db() as c:self.assertEqual(c.execute("SELECT COUNT(*) FROM messages").fetchone()[0],4)
+
     def test_appearance_context_avoids_technical_noise(self):
         with patch.object(chatflow,"retrieve",side_effect=AssertionError("irrelevant retrieval")):
             messages=chatflow.context(server,"лисичка ты красивая ?",{},100)
