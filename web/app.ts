@@ -28,14 +28,14 @@ function draw(count:number){
 }
 async function refresh(){
   current=await api<State>('state');
-  el('status').textContent=current.configured?'Cloud.ru · ключ сохранён':'Локальный режим';
+  el('status').textContent=current.configured?'Cloud.ru':'';
   el('counts').textContent='Сообщений: '+current.counts.messages+' · Записей: '+current.counts.memories;
   draw(current.counts.messages+current.counts.memories);
   const messages=el('messages');messages.replaceChildren();
   for(const m of current.messages){
     const row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
-    const label=document.createElement('small');label.textContent=m.role==='user'?'Вы':'Tenamiyora';
-    const text=document.createElement('div');text.textContent=m.content;row.append(label,text);messages.append(row);
+    row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
+    const text=document.createElement('div');text.textContent=m.content;row.append(text);messages.append(row);
   }
   messages.scrollTop=messages.scrollHeight;
   const notes=el('memories');notes.replaceChildren();
