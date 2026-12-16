@@ -82,3 +82,16 @@ test('restore only missing requests, retaining files and unsent text',async()=>{
   assert.equal(input.value,'original\nnext');
   assert.equal(ctx.sending,false);
 });
+
+test('queen chart dates retain their UTC day',()=>{
+  const day=helper('qDay','function qDuration');
+  assert.match(day('2026-01-01'),/^1\s/);
+  assert.match(day('2026-12-31'),/^31\s/);
+});
+test('queen latency labels switch units without losing sub-second readings',()=>{
+  const duration=helper('qDuration','function qTrend');
+  assert.equal(duration(0),'0 мс');
+  assert.equal(duration(925),'925 мс');
+  assert.equal(duration(1000),'1 с');
+  assert.equal(duration(2160),'2,16 с');
+});
