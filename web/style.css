@@ -101,3 +101,17 @@ main { height:calc(100dvh - 66px); min-height:0; }
 button,dialog { transition:background .18s,border-color .18s; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition:none!important; } }
 @media(max-width:720px) { :root { --rail:52px; } main { height:auto; } .atlas { min-height:200px; } #soul { max-width:240px; } .chat { height:72dvh; min-height:300px; } }
+
+.history-controls { display:flex; justify-content:space-between; gap:8px; }
+.history-controls button,#retry-chat { font-size:12px;padding:6px 12px; }
+.msg.assistant > div:has(p,pre,table,ul,ol,h1,h2,h3,blockquote) { white-space:normal; }
+.msg p { margin:.45em 0; white-space:pre-wrap; }
+.msg h1,.msg h2,.msg h3,.msg h4,.msg h5,.msg h6 { color:var(--light-gold); font-size:1.1em; margin:1em 0 .4em; }
+.msg pre { overflow:auto; background:#0b0b0b; border:1px solid var(--line); padding:12px; border-radius:8px; white-space:pre; }
+.msg code { font-family:ui-monospace,Consolas,monospace; color:var(--light-gold); }
+.msg blockquote { margin:.5em 0; border-left:2px solid var(--gold); padding-left:12px; color:var(--muted); }
+.msg a { color:var(--gold); }
+.msg .table-scroll { overflow:auto; max-width:100%; }
+.msg table { border-collapse:collapse; width:100%; font-size:.9em; }
+.msg th,.msg td { padding:7px; border-bottom:1px solid var(--line); text-align:left; }
+.msg hr { border:0;border-top:1px solid var(--line); }

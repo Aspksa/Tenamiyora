@@ -99,14 +99,18 @@ def connect_cloud(body):
     if not isinstance(data,dict) or not isinstance(data.get("data"),list):
         raise ValueError("Cloud.ru вернул неверный список моделей")
     models = sorted({m["id"] for m in data["data"] if isinstance(m,dict) and isinstance(m.get("id"),str) and m["id"]})
+    chat_models, embedding_models = chatflow.model_roles(data["data"])
     selected = cfg.get("model","")
-    if selected not in models:
+    if selected not in chat_models:
         selected = ""
+    embedding = cfg.get("embedding_model","") if cfg.get("embedding_model","") in embedding_models else ""
+    values={"model":selected,"embedding_model":embedding}
     if replacing:
-        save_config({"api_key":key,"model":selected,"embedding_model":cfg.get("embedding_model","") if cfg.get("embedding_model","") in models else ""})
-    elif selected != cfg.get("model",""):
-        save_config({"model":selected})
-    return {"models":models,"model":selected,"embedding_model":config().get("embedding_model","")}
+        values["api_key"]=key
+    save_config(values)
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO settings VALUES('model_catalog',?)",(json.dumps({"chat":chat_models,"embedding":embedding_models}),))
+    return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models}
 
 def add_memory(body):
     note = str(body.get("content","")).strip()
@@ -163,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host():
             return self.send_json({"error":"Invalid host"},403)
         if self.path=="/api/health":
-            return self.send_json({"app":"Tenamiyora","version":"0.2.0"})
+            return self.send_json({"app":"Tenamiyora","version":"0.2.1"})
         if self.path=="/api/session":
             return self.send_json({"token":TOKEN})
         if self.path in ("/api/state","/api/state?compact=1"):
@@ -200,7 +204,9 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
                 raise ValueError("JSON object required")
-            if self.path=="/api/chat/start":
+            if self.path=="/api/chat/sync":
+                result=chatflow.sync(sys.modules[__name__],body)
+            elif self.path=="/api/chat/start":
                 result=chatflow.start(sys.modules[__name__],body)
             elif self.path=="/api/history":
                 before=body.get("before")
@@ -239,6 +245,10 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/cloud/connect":
                 result=connect_cloud(body)
             elif self.path=="/api/settings":
+                catalog=json.loads(config().get("model_catalog","{}"))
+                for field,role in (("model","chat"),("embedding_model","embedding")):
+                    if field in body and body[field] and role in catalog and body[field] not in catalog[role]:
+                        raise ValueError("Модель не соответствует выбранному назначению")
                 save_config(body)
                 result={"ok":True}
             elif self.path=="/api/models":
@@ -306,7 +316,18 @@ def main():
     threading.Thread(target=backup_loop,daemon=True).start()
     restart=False
     try:
-        with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+        try:
+            preferred=int((DATA/"preferred-port").read_text())
+            if not 1024<=preferred<=65535:
+                preferred=0
+        except (OSError,ValueError):
+            preferred=0
+        try:
+            httpd=ThreadingHTTPServer(("127.0.0.1",preferred),Handler)
+        except OSError:
+            httpd=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+        with httpd as server:
+            (DATA/"preferred-port").write_text(str(server.server_port))
             server.prepared_update=None
             (DATA/"port").write_text(str(server.server_port))
             url=f"http://127.0.0.1:{server.server_port}"

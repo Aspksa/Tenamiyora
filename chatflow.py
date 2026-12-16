@@ -20,7 +20,38 @@ def init(c):
     );
     CREATE INDEX IF NOT EXISTS jobs_answer ON chat_jobs(answer_id);
     """)
-    c.execute("PRAGMA user_version=2")
+    c.executescript("""
+    CREATE TABLE IF NOT EXISTS ui_revision(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
+    INSERT OR IGNORE INTO ui_revision VALUES(1,0);
+    CREATE TABLE IF NOT EXISTS message_revision(message_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS memory_meta(memory_id INTEGER PRIMARY KEY, category TEXT NOT NULL, importance INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS ui_msg_insert AFTER INSERT ON messages BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+      INSERT OR REPLACE INTO message_revision VALUES(NEW.id,(SELECT revision FROM ui_revision WHERE id=1));
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_msg_update AFTER UPDATE OF content ON messages WHEN OLD.content IS NOT NEW.content BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+      INSERT OR REPLACE INTO message_revision VALUES(NEW.id,(SELECT revision FROM ui_revision WHERE id=1));
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_job_insert AFTER INSERT ON chat_jobs BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+      INSERT OR REPLACE INTO message_revision VALUES(NEW.answer_id,(SELECT revision FROM ui_revision WHERE id=1));
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_job_update AFTER UPDATE ON chat_jobs BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+      INSERT OR REPLACE INTO message_revision VALUES(NEW.answer_id,(SELECT revision FROM ui_revision WHERE id=1));
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_memory_insert AFTER INSERT ON memories BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_setting_insert AFTER INSERT ON settings BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+    END;
+    CREATE TRIGGER IF NOT EXISTS ui_setting_update AFTER UPDATE ON settings WHEN OLD.value IS NOT NEW.value BEGIN
+      UPDATE ui_revision SET revision=revision+1 WHERE id=1;
+    END;
+    """)
+    c.execute("PRAGMA user_version=3")
 
 def recover(c):
     c.execute("UPDATE chat_jobs SET status='interrupted',error='Ответ прерван перезапуском. Автоматического повторного запроса нет.' WHERE status='running'")
@@ -34,10 +65,33 @@ def safe_note(text):
         return ""
     return text.strip()[:4000]
 
-def remember(c,text):
+def classify(text):
     note=safe_note(text)
-    if note and not c.execute("SELECT 1 FROM memories WHERE content=? LIMIT 1",(note,)).fetchone():
-        c.execute("INSERT INTO memories(content) VALUES(?)",(note,))
+    if not note or len(text)>4000:
+        return None
+    low=note.lower()
+    # Only explicit durable declarations. Requests, questions and quoted material are not facts.
+    if "?" in note or re.match(r"^(?:как|что|почему|где|когда|сколько|напиши|сделай|найди|расскажи|переведи|покажи|создай|объясни|представь|допустим|если|например)\b",low):
+        return None
+    if re.match(r"^(?:запомни|важно запомнить|сохрани в память)\b",low):
+        return note,"explicit",100
+    if re.search(r"\b(?:я люблю|люблю|мне нравится|мне не нравится|предпочитаю|мой любимый|моя любимая|мои предпочтения)\b",low):
+        return note,"preference",80
+    if re.search(r"\b(?:моя цель|моя задача на|я работаю|работаю в|мой проект|в моём проекте|в моем проекте|у меня установлен|моя система|мой компьютер)\b",low):
+        return note,"context",75
+    if re.search(r"\b(?:всегда используй|никогда не используй|по умолчанию используй|обращайся ко мне)\b",low):
+        return note,"instruction",90
+    return None
+
+def remember(c,text):
+    item=classify(text)
+    if not item:
+        return
+    note,category,importance=item
+    if not c.execute("SELECT 1 FROM memories WHERE content=? LIMIT 1",(note,)).fetchone():
+        mid=c.execute("INSERT INTO memories(content) VALUES(?)",(note,)).lastrowid
+        c.execute("INSERT INTO memory_meta VALUES(?,?,?)",(mid,category,importance))
+
 
 def cosine(a,b):
     if not a or len(a)!=len(b):
@@ -57,7 +111,7 @@ def embeddings(core,model,inputs,key):
 
 def retrieve(core,prompt,cfg):
     with core.db() as c:
-        notes=[(r["id"],r["content"]) for r in c.execute("SELECT id,content FROM memories ORDER BY id DESC LIMIT 1000")]
+        notes=[(r["id"],r["content"]) for r in c.execute("SELECT m.id,m.content FROM memories m LEFT JOIN memory_meta x ON x.memory_id=m.id ORDER BY COALESCE(x.importance,50) DESC,m.id DESC LIMIT 1000")]
     q=terms(prompt)
     lexical=sorted(notes,key=lambda r:len(q & terms(r[1]))/max(1,len(q | terms(r[1]))),reverse=True)
     fallback=[text for _,text in lexical if q & terms(text)][:5]
@@ -164,10 +218,18 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             with core.db() as c:
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
-                if status=="done":
-                    remember(c,prompt)
+        except Exception:
+            core.logging.exception("Unable to persist final chat status")
+            # A later sync repairs an orphaned running job after the lock is released.
         finally:
-            core.CHAT_LOCK.release()
+            try:
+                if status=="done":
+                    with core.db() as c:
+                        remember(c,prompt)
+            except Exception:
+                core.logging.exception("Unable to save selected memory")
+            finally:
+                core.CHAT_LOCK.release()
 
 def start(core,body):
     request_id=body.get("request_id","")
@@ -179,8 +241,10 @@ def start(core,body):
     if body.get("allow_cloud") is not True:
         raise ValueError("Необходимо разрешить облачный запрос")
     with core.db() as c:
-        existing=c.execute("SELECT request_id FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone()
+        existing=c.execute("SELECT j.request_id,m.content FROM chat_jobs j JOIN messages m ON m.id=j.user_id WHERE j.request_id=?",(request_id,)).fetchone()
         if existing:
+            if existing["content"]!=prompt.strip():
+                raise ValueError("Request ID already used for another message")
             return {"request_id":request_id}
     if not core.CHAT_LOCK.acquire(blocking=False):
         raise ValueError("Дождитесь окончания текущего ответа")
@@ -193,13 +257,20 @@ def start(core,body):
         with core.db() as c:
             existing=c.execute("SELECT request_id FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone()
             if existing:
+                if existing["content"]!=prompt.strip():
+                    raise ValueError("Request ID already used for another message")
                 core.CHAT_LOCK.release()
                 return {"request_id":request_id}
             user_id=c.execute("INSERT INTO messages(role,content) VALUES('user',?)",(prompt.strip(),)).lastrowid
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES('assistant','')").lastrowid
             c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'running')",(request_id,user_id,answer_id))
         thread=threading.Thread(target=worker,args=(core,request_id,user_id,answer_id,prompt.strip(),cfg),daemon=True)
-        thread.start()
+        try:
+            thread.start()
+        except Exception:
+            with core.db() as c:
+                c.execute("UPDATE chat_jobs SET status='error',error='Не удалось запустить генерацию' WHERE request_id=?",(request_id,))
+            raise
         return {"request_id":request_id}
     except Exception:
         core.CHAT_LOCK.release()
@@ -242,3 +313,65 @@ def _backup(core,force):
             old.unlink()
     finally:
         temp.unlink(missing_ok=True)
+
+def repair_orphans(core):
+    if not core.CHAT_LOCK.acquire(blocking=False):
+        return
+    try:
+        with core.db() as c:
+            c.execute("UPDATE chat_jobs SET status='interrupted',error='Генерация остановлена. Автоматического повтора нет.' WHERE status='running'")
+    finally:
+        core.CHAT_LOCK.release()
+
+def sync(core,body):
+    since=body.get("since",-1)
+    if type(since) is not int or since < -1:
+        raise ValueError("Invalid revision")
+    request_id=body.get("request_id","")
+    if not isinstance(request_id,str) or len(request_id)>80:
+        raise ValueError("Invalid request ID")
+    # Only attempt a write for an actually orphaned job.
+    if not core.CHAT_LOCK.locked():
+        with core.db() as c:
+            orphan=c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone()
+        if orphan:
+            repair_orphans(core)
+    with core.db() as c:
+        c.execute("BEGIN")
+        revision=c.execute("SELECT revision FROM ui_revision WHERE id=1").fetchone()[0]
+        job=c.execute("SELECT status,error FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone() if request_id else None
+        active=bool(c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone())
+        response={"revision":revision,"active":active,"request_status":job["status"] if job else ("missing" if request_id else ""), "changed":since!=revision}
+        if since==revision:
+            return response
+        reset=since<0 or since>revision
+        changes=[] if reset else c.execute("SELECT message_id FROM message_revision WHERE revision>? ORDER BY message_id LIMIT 41",(since,)).fetchall()
+        reset=reset or len(changes)>40
+        if reset:
+            rows=page(c)
+        else:
+            ids=[row[0] for row in changes]
+            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
+        cfg=dict(c.execute("SELECT key,value FROM settings"))
+        response.update(reset=reset,messages=rows,configured=bool(cfg.get("api_key")),counts={name:c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] for name in ("messages","memories")})
+        return response
+
+def model_roles(rows):
+    chat_ids=[]
+    embedding_ids=[]
+    for row in rows:
+        if not isinstance(row,dict) or not isinstance(row.get("id"),str) or not row["id"]:
+            continue
+        mid=row["id"]
+        label=mid.lower()
+        metadata=json.dumps({k:row[k] for k in ("type","task","capabilities","supported_tasks") if k in row},ensure_ascii=False).lower()
+        if "rerank" in label or "rerank" in metadata:
+            continue
+        if "embed" in metadata or re.search(r"embed|(?:^|[/_-])bge[-_]|(?:^|[/_-])e5[-_]",label):
+            if "vl-embedding" not in label:
+                embedding_ids.append(mid)
+        elif re.search(r"whisper|text-to-speech|(?:^|[/_-])tts(?:$|[-_/])|(?:^|[/_-])asr(?:$|[-_/])",label) or re.search(r"transcription|text.to.speech|image.generation",metadata):
+            continue
+        else:
+            chat_ids.append(mid)
+    return sorted(set(chat_ids)-set(embedding_ids)),sorted(set(embedding_ids))

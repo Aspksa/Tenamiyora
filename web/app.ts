@@ -4,10 +4,18 @@ type State = {embedding_model:string;update_result:string;configured:boolean;mod
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
 let token = '';
 let current:State;
+class ApiError extends Error{status:number;constructor(message:string,status:number){super(message);this.status=status;}}
+let sessionTask:Promise<void>|null=null;
+async function session(){
+  if(!sessionTask)sessionTask=(async()=>{const r=await fetch('/api/session',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw new Error('Локальное ядро недоступно');token=(await r.json()).token;})().finally(()=>{sessionTask=null;});
+  await sessionTask;
+}
 async function api<T>(path:string, body?:unknown):Promise<T>{
-  const response = await fetch('/api/'+path, {method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const data = await response.json();
-  if(!response.ok) throw new Error(data.error||'Ошибка запроса');
+  const request=()=>fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(path==='update/install'?300000:path==='cloud/connect'?100000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  let response=await request();
+  if(response.status===403){await session();response=await request();}
+  const data=await response.json();
+  if(!response.ok)throw new ApiError(data.error||'Ошибка запроса',response.status);
   return data as T;
 }
 function notice(error:unknown,target='notice'){el(target).textContent=error instanceof Error?error.message:String(error);}
@@ -26,13 +34,67 @@ function draw(count:number){
     circle.setAttribute('class','node');g.append(circle);
   }
 }
+function inline(parent:HTMLElement,text:string){
+  const pattern=/(\x60[^\x60\n]+\x60|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_([^_\n]+)_|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+  let last=0;
+  for(const match of text.matchAll(pattern)){
+    const pos=match.index!;parent.append(document.createTextNode(text.slice(last,pos)));
+    const value=match[0];let node:HTMLElement;
+    if(value.startsWith('[')){
+      const parts=/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(value);
+      if(!parts){parent.append(document.createTextNode(value));last=pos+value.length;continue;}
+      const a=document.createElement('a');a.textContent=parts[1];a.href=parts[2];a.target='_blank';a.rel='noopener noreferrer';node=a;
+    }else{
+      const strong=value.startsWith('**')||value.startsWith('__'), strike=value.startsWith('~~');
+      const n=strong||strike?2:1;
+      node=document.createElement(value.charCodeAt(0)===96?'code':strong?'strong':strike?'s':'em');node.textContent=value.slice(n,-n);
+    }
+    parent.append(node);last=pos+value.length;
+  }
+  parent.append(document.createTextNode(text.slice(last)));
+}
+function markdown(parent:HTMLElement,source:string){
+  parent.replaceChildren();
+  const lines=source.replace(/\r\n/g,'\n').split('\n');
+  const fence=String.fromCharCode(96).repeat(3);
+  const cells=(line:string)=>line.trim().replace(/^\||\|$/g,'').split('|').map(v=>v.trim());
+  for(let i=0;i<lines.length;){
+    const line=lines[i];
+    if(!line.trim()){i++;continue;}
+    if(line.trimStart().startsWith(fence)){
+      const block=[];i++;
+      while(i<lines.length&&!lines[i].trimStart().startsWith(fence))block.push(lines[i++]);
+      if(i<lines.length)i++;
+      const pre=document.createElement('pre'),code=document.createElement('code');code.textContent=block.join('\n');pre.append(code);parent.append(pre);continue;
+    }
+    const heading=/^(#{1,6})\s+(.+)$/.exec(line);
+    if(heading){const node=document.createElement('h'+heading[1].length);inline(node,heading[2]);parent.append(node);i++;continue;}
+    if(/^\s*(?:---+|\*\*\*+)\s*$/.test(line)){parent.append(document.createElement('hr'));i++;continue;}
+    if(line.includes('|')&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}/.test(lines[i+1])&&cells(lines[i+1]).every(x=>/^:?-{3,}:?$/.test(x))){
+      const wrap=document.createElement('div');wrap.className='table-scroll';const table=document.createElement('table');
+      const head=table.createTHead().insertRow();for(const v of cells(line)){const th=document.createElement('th');inline(th,v);head.append(th);}
+      i+=2;const body=table.createTBody();while(i<lines.length&&lines[i].includes('|')&&lines[i].trim()){const row=body.insertRow();for(const v of cells(lines[i++]))inline(row.insertCell(),v);}wrap.append(table);parent.append(wrap);continue;
+    }
+    const list=/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/.exec(line);
+    if(list){const ordered=!!list[2],node=document.createElement(ordered?'ol':'ul');if(ordered)(node as HTMLOListElement).start=Number(list[2]);while(i<lines.length){const match=/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/.exec(lines[i]);if(!match||!!match[2]!==ordered)break;const li=document.createElement('li');inline(li,match[3]);node.append(li);i++;}parent.append(node);continue;}
+    if(/^>\s?/.test(line)){const quote=document.createElement('blockquote');while(i<lines.length&&/^>\s?/.test(lines[i])){if(quote.childNodes.length)quote.append(document.createElement('br'));inline(quote,lines[i++].replace(/^>\s?/,''));}parent.append(quote);continue;}
+    const p=document.createElement('p');inline(p,line);parent.append(p);i++;
+  }
+}
 const messageCache=new Map<number,Message>();
 const messageNodes=new Map<number,HTMLElement>();
 let oldest=0, loadingOlder=false, moreHistory=true, sending=false, stateBusy=false;
 let pending:{id:string;text:string}|null=null;
+try{const raw=sessionStorage.getItem('tenamiyora-pending');if(raw){const item=JSON.parse(raw);if(typeof item.id==='string'&&typeof item.text==='string')pending=item;}}catch{}
+function persistPending(){try{if(pending)sessionStorage.setItem('tenamiyora-pending',JSON.stringify(pending));else sessionStorage.removeItem('tenamiyora-pending');}catch{}}
+let revision=-1,active=false,historyMode=false,needRetry=false;
+const MAX_VISIBLE=160;
+type Delta={revision:number;active:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
 let updating=false,lastDraw=-1,lastPoll=0;
 const messages=el('messages');
 function renderMessage(m:Message){
+  const old=messageCache.get(m.id);
+  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error)return;
   messageCache.set(m.id,m);
   let row=messageNodes.get(m.id);
   if(!row){
@@ -44,59 +106,98 @@ function renderMessage(m:Message){
     row.dataset.id=String(m.id);messages.insertBefore(row,next||null);
   }
   const body=row.firstElementChild!;
-  if(body.textContent!==m.content)body.textContent=m.content;
+  if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'&&m.status!=='running')markdown(body as HTMLElement,m.content);else body.textContent=m.content;}
   const error=row.lastElementChild!;
   error.textContent=m.error||'';
   row.classList.toggle('generating',m.status==='running');
 }
 function syncSend(){
-  el<HTMLButtonElement>('send').disabled=updating||sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');
+  el<HTMLButtonElement>('send').disabled=updating||sending||!!pending||active;
+  el('retry-chat').hidden=!pending||!needRetry||sending||active||updating;
 }
-async function refresh(){
+function clearHistory(){
+  messageNodes.forEach(node=>node.remove());messageNodes.clear();messageCache.clear();oldest=0;moreHistory=true;
+}
+function trimHistory(keepOld:boolean){
+  const ids=[...messageCache.keys()].sort((a,b)=>a-b);
+  const drop=Math.max(0,ids.length-MAX_VISIBLE);
+  for(const id of (keepOld?ids.slice(ids.length-drop):ids.slice(0,drop))){messageNodes.get(id)?.remove();messageNodes.delete(id);messageCache.delete(id);}
+  const remaining=[...messageCache.keys()];oldest=remaining.length?Math.min(...remaining):0;
+  if(drop&&!keepOld)moreHistory=true;
+  el('older').hidden=!moreHistory||!oldest;
+  el('latest').hidden=!historyMode;
+}
+function showPending(){
+  if(!pending||document.getElementById('optimistic'))return;
+  const row=document.createElement('div');row.className='msg user';row.id='optimistic';row.textContent=pending.text;messages.append(row);
+}
+async function refresh(force=false){
   if(stateBusy)return;
   stateBusy=true;
   try{
-    current=await api<State>('state?compact=1');
-    el('open-cloud').classList.toggle('configured',current.configured);
-    const count=current.counts.messages+current.counts.memories;
-    if(count!==lastDraw){draw(count);lastDraw=count;}
-    const follow=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
-    for(const m of current.messages)renderMessage(m);
-    if(!oldest&&current.messages.length){oldest=current.messages[0].id;moreHistory=current.messages.length>=40;}
-    if(pending&&current.messages.some(m=>m.request_id===pending!.id)){pending=null;document.getElementById('optimistic')?.remove();}
+    const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||''});
+    active=delta.active;
+    if(delta.changed){
+      el('open-cloud').classList.toggle('configured',!!delta.configured);
+      const count=(delta.counts?.messages||0)+(delta.counts?.memories||0);
+      if(count!==lastDraw){draw(count);lastDraw=count;}
+      const follow=!historyMode&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
+      if(delta.reset&&!historyMode){clearHistory();moreHistory=(delta.messages?.length||0)>=40;}
+      if(!historyMode)for(const m of delta.messages||[])renderMessage(m);
+      revision=delta.revision;
+      if(!historyMode)trimHistory(false);
+      if(follow)messages.scrollTop=messages.scrollHeight;
+    }
+    if(pending&&delta.request_status&&delta.request_status!=='missing'){
+      pending=null;needRetry=false;persistPending();document.getElementById('optimistic')?.remove();notice('');
+    }else if(pending&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
     syncSend();
-    if(follow)messages.scrollTop=messages.scrollHeight;
   }finally{stateBusy=false;}
 }
 async function loadOlder(){
   if(loadingOlder||!moreHistory||!oldest)return;
-  loadingOlder=true;
-  const height=messages.scrollHeight;
+  loadingOlder=true;historyMode=true;const height=messages.scrollHeight;
   try{
     const page=await api<{messages:Message[]}>('history',{before:oldest});
     for(const m of page.messages)renderMessage(m);
-    if(page.messages.length)oldest=page.messages[0].id;
     moreHistory=page.messages.length>=40;
-    messages.scrollTop+=messages.scrollHeight-height;
+    const addedHeight=messages.scrollHeight-height;
+    trimHistory(true);messages.scrollTop=Math.max(0,messages.scrollTop+addedHeight);
   }catch(error){notice(error);}finally{loadingOlder=false;}
 }
-async function submitChat(){
-  if(sending||pending||[...messageCache.values()].some(m=>m.status==='running'))return;
-  const input=el<HTMLTextAreaElement>('prompt'),text=input.value.trim();
-  if(!text)return;
-  const id=crypto.randomUUID().replaceAll('-','');
-  pending={id,text};sending=true;syncSend();notice('');
-  const row=document.createElement('div');row.className='msg user';row.id='optimistic';row.textContent=text;messages.append(row);
-  input.value='';messages.scrollTop=messages.scrollHeight;
+async function latest(){
+  if(stateBusy||loadingOlder)return;
+  historyMode=false;revision=-1;await refresh(true);messages.scrollTop=messages.scrollHeight;
+}
+async function sendPending(){
+  if(!pending||sending||active||updating)return;
+  sending=true;needRetry=false;syncSend();notice('');
+  const attempt=pending;
   try{
-    await api('chat/start',{request_id:id,content:text,allow_cloud:true});
+    await api('chat/start',{request_id:attempt.id,content:attempt.text,allow_cloud:true});
     await refresh();
   }catch(error){
-    // Reconcile an ambiguous transport failure without replaying a paid request.
-    try{await refresh();}catch{}
-    if(pending){pending=null;row.remove();if(!input.value)input.value=text;notice(error);}
+    if(error instanceof ApiError&&error.status===400){
+      // A definite validation rejection: reconcile first; no automatic replay.
+      try{await refresh();}catch{}
+      if(pending&&pending.id===attempt.id){const input=el<HTMLTextAreaElement>('prompt');if(!input.value)input.value=attempt.text;pending=null;persistPending();document.getElementById('optimistic')?.remove();notice(error);}
+    }else{
+      notice('Связь прервана. Проверяем состояние отправки; повтор возможен только с тем же ID.');
+      try{await refresh();}catch{}
+    }
   }finally{sending=false;syncSend();}
 }
+async function submitChat(){
+  if(sending||pending||active||updating)return;
+  const input=el<HTMLTextAreaElement>('prompt'),text=input.value.trim();
+  if(!text)return;
+  if(historyMode)await latest();
+  if(historyMode||pending||sending||active)return;
+  pending={id:crypto.randomUUID().replaceAll('-',''),text};persistPending();showPending();
+  input.value='';messages.scrollTop=messages.scrollHeight;
+  await sendPending();
+}
+
 const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLSelectElement>('model');
 let cloudBusy=false;
 let keyTimer:ReturnType<typeof setTimeout>|undefined;
@@ -106,7 +207,7 @@ const embedding=el<HTMLSelectElement>('embedding-model');
 let savedEmbedding='';
 function renderEmbedding(ids:string[],selected:string){
   embedding.replaceChildren(new Option('Выключена · локальный поиск',''));
-  for(const id of ids.filter(id=>/embed|bge|e5-/i.test(id)&&!/rerank|vl-embedding/i.test(id)))embedding.append(new Option(id,id));
+  for(const id of ids)embedding.append(new Option(id,id));
   if(selected&&![...embedding.options].some(o=>o.value===selected))embedding.append(new Option(selected,selected));
   embedding.value=selected;
   embedding.disabled=cloudBusy;
@@ -128,19 +229,19 @@ async function loadCloud(newKey?:string){
   cloudBusy=true;key.disabled=true;model.disabled=true;embedding.disabled=true;
   notice('Загрузка моделей…','settings-notice');
   try{
-    const result=await api<{models:string[];model:string;embedding_model:string}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
+    const result=await api<{models:string[];model:string;embedding_model:string;chat_models:string[];embedding_models:string[]}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
     savedModel=result.model;savedEmbedding=result.embedding_model||'';
-    renderEmbedding(result.models,savedEmbedding);
+    renderEmbedding(result.embedding_models,savedEmbedding);
     if(newKey!==undefined)key.value='';
     key.placeholder='Ключ сохранён · вставьте новый для замены';
     el('open-cloud').classList.add('configured');
-    renderModels(result.models.filter(id=>!/embed|rerank/i.test(id)),savedModel);
+    renderModels(result.chat_models,savedModel);
     notice(result.models.length?'Доступно моделей: '+result.models.length:'Нет доступных моделей','settings-notice');
   }catch(error){
     notice(error,'settings-notice');
     if(newKey!==undefined)key.focus();
   }finally{
-    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;embedding.disabled=!loadedModels.length;
+    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;embedding.disabled=false;
   }
 }
 function scheduleKey(){
@@ -172,15 +273,17 @@ async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target=
   try{await action();}catch(e){notice(e,target);}finally{button.disabled=false;}
 }
 async function start(){
-  token=(await api<{token:string}>('session')).token;
-  await refresh();
+  await session();
+  current=await api<State>('state?compact=1');
+  await refresh(true);showPending();
+  el('older').onclick=()=>void loadOlder();el('latest').onclick=()=>void latest();el('retry-chat').onclick=()=>void sendPending();
   const menu=el('toggle-menu');
   function setMenu(collapsed:boolean){document.body.classList.toggle('menu-collapsed',collapsed);menu.setAttribute('aria-expanded',String(!collapsed));menu.title=collapsed?'Развернуть меню':'Свернуть меню';menu.setAttribute('aria-label',menu.title);}
   setMenu(localStorage.getItem('tenamiyora-menu')==='1');
   menu.onclick=()=>{const collapsed=!document.body.classList.contains('menu-collapsed');setMenu(collapsed);localStorage.setItem('tenamiyora-menu',collapsed?'1':'0');};
-  messages.addEventListener('scroll',()=>{if(messages.scrollTop<80)void loadOlder();});
+  messages.addEventListener('scroll',()=>{if(messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
   let disconnected=false;
-  setInterval(async()=>{if(document.hidden)return;const now=Date.now();const active=sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');if(!active&&!disconnected&&now-lastPoll<4000)return;lastPoll=now;try{await refresh();disconnected=false;}catch{disconnected=true;}},700);
+  setInterval(async()=>{if(document.hidden)return;const now=Date.now();const fast=sending||!!pending||active;if(!fast&&!disconnected&&now-lastPoll<5000)return;lastPoll=now;try{await refresh();disconnected=false;}catch{disconnected=true;}},700);
   let pendingCommit='';
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');

@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import tempfile
 import time
 import unittest
@@ -52,7 +53,7 @@ class ChatflowTests(unittest.TestCase):
         chatflow.backup(server)
         backups=list((server.DATA/"backups").glob("*.sqlite3"))
         self.assertEqual(len(backups),1)
-        with sqlite3.connect(backups[0]) as con:
+        with closing(sqlite3.connect(backups[0])) as con:
             self.assertEqual(con.execute("SELECT COUNT(*) FROM memories").fetchone()[0],1)
 
     def test_semantic_cache(self):
