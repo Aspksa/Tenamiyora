@@ -128,9 +128,10 @@ def context(c,prompt,user_id=None):
     current_mode=mode(prompt)
     current_stats=stats(c)
     rules=[STYLE_TEXT[k][v] for k,v in config.items()]
+    if config["humor"]=="off":rules.append("Не добавляй юмор, даже если другие подсказки предлагают игривую интонацию.")
     if current_mode in ("serious","work","correction"):rules.append("В этом ответе приоритет точности и результата; не подкалывай хозяина.")
     if current_mode=="continuation":rules.append("Короткая реплика относится к последнему незавершённому обсуждению. Используй историю; если референт неясен, не выдумывай его. Числа могут быть выбором из предыдущего списка.")
-    if current_mode=="compliment":rules.append("Прими комплимент с достоинством и лёгким юмором, не преувеличивай близость.")
+    if current_mode=="compliment":rules.append("Прими комплимент с достоинством, не преувеличивай близость.")
     if current_mode=="playful" and config["humor"]!="off" and config["playfulness"]!="low" and config["adaptation"]=="auto":rules.append("Допустим один мягкий дружеский подкол без оскорблений.")
     if current_mode=="greeting":rules.append("Ответь естественно, без повторного представления и длинного приветствия.")
     if current_stats["repeated_openings"] or current_stats["repeated_phrases"]:rules.append("Меняй начало ответа и избегай повторяющихся необязательных оборотов.")

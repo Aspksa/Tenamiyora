@@ -505,3 +505,19 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 #queen-toggle[data-mood=joy] svg { filter:drop-shadow(0 0 3px #d4af5755); }
 @media (min-width:2560px){.queen-tabs button{font-size:12px;}.queen-section{font-size:15px;}}
 @media (max-width:380px){.queen-tabs{grid-template-columns:repeat(3,minmax(0,1fr));}.queen-heading small{max-width:160px;}}
+
+/* Royal Evolution: aligned, lightly framed data views; no canvas or external assets. */
+#queen-content { gap:12px; }
+.queen-section { background:#0d0b09;border-color:transparent;border-bottom-color:#302719;border-radius:8px; }
+.queen-section h3 { letter-spacing:.01em; }
+.queen-line strong { text-align:right;overflow-wrap:anywhere;min-width:0; }
+.queen-chart-track { height:6px;border-radius:5px;background:#282116;overflow:hidden;margin:5px 0 7px; }
+.queen-chart-fill { height:100%;background:#b6954c;border-radius:5px; }
+.queen-memory-graph { width:100%;height:auto;max-height:270px; }
+.queen-memory-link { stroke:#806331;stroke-opacity:.55;stroke-width:1; }
+.queen-memory-node { fill:#d4af57; }
+.queen-memory-conflict { fill:#090807;stroke:#e0b26a;stroke-width:2; }
+.queen-section-enter { animation:queen-section-enter .14s ease-out; }
+@keyframes queen-section-enter { from{opacity:.75}to{opacity:1} }
+@media(min-width:3840px){.queen-tabs button{font-size:13px}.queen-tabs svg{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){.queen-section-enter{animation:none}}

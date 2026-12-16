@@ -552,7 +552,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[]};
+type QueenData={name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -575,10 +575,38 @@ function queenPreview(settings:Record<string,string>){
   if(settings.humor==='playful'||settings.playfulness==='high')return 'Хозяин, двадцать хвостов и ни одного свободного — займёмся '+(you==='твой'?'твоим':'вашим')+' проектом?';
   return 'Хозяин, предлагаю начать с главного. Королевский порядок ещё никому не мешал.';
 }
+function qBars(root:HTMLElement,rows:any[],label:(r:any)=>string){
+  const max=Math.max(1,...rows.map(r=>Number(r.total)||0));
+  if(!rows.length)root.append(qNode('p','Пока нет событий.'));
+  for(const r of rows){qLine(root,label(r),r.total);const bar=qNode('div','','queen-chart-track');const fill=qNode('div','','queen-chart-fill');fill.style.width=(100*r.total/max)+'%';bar.append(fill);root.append(bar);if(r.completed!==undefined)root.append(qNode('small','Завершено: '+r.completed+' · ошибок: '+r.errors+' · остановлено: '+r.stopped));}
+}
+function qMemoryGraph(root:HTMLElement,graph:{nodes:any[];links:{a:number;b:number}[]}){
+  if(!graph.nodes.length){root.append(qNode('p','Связи появятся по мере сохранения сведений.'));return;}
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 360 260');svg.setAttribute('class','queen-memory-graph');svg.setAttribute('role','img');svg.setAttribute('aria-label','Связи между последними структурированными сведениями');
+  const positions=new Map<number,{x:number;y:number}>();
+  graph.nodes.forEach((n,i)=>{const a=i*2.399963,r=18+Math.sqrt(i)*18;positions.set(n.id,{x:180+Math.cos(a)*r,y:130+Math.sin(a)*r});});
+  for(const edge of graph.links){const a=positions.get(edge.a),b=positions.get(edge.b);if(!a||!b)continue;const line=document.createElementNS(ns,'line');for(const [k,v] of Object.entries({x1:a.x,y1:a.y,x2:b.x,y2:b.y}))line.setAttribute(k,String(v));line.setAttribute('class','queen-memory-link');svg.append(line);}
+  for(const n of graph.nodes){const pos=positions.get(n.id)!;const node=document.createElementNS(ns,'circle');node.setAttribute('cx',String(pos.x));node.setAttribute('cy',String(pos.y));node.setAttribute('r',n.status==='conflict'?'5':'4');node.setAttribute('class',n.status==='conflict'?'queen-memory-conflict':'queen-memory-node');const title=document.createElementNS(ns,'title');title.textContent=n.key;node.append(title);svg.append(node);}
+  root.append(svg,qNode('small',graph.nodes.length+' сведений · '+graph.links.length+' связей. Наведи курсор на узел для названия.'));
+}
+function qEvolution(root:HTMLElement,data:any){
+  if(!data)return;
+  const daily=qSection(root,'История общения · до 30 дней');qBars(daily,data.daily,r=>r.day);
+  const mood=qSection(root,'Моделируемые состояния');qBars(mood,data.moods,r=>queenMood[r.name]||r.name);
+  const models=qSection(root,'Использование моделей');qBars(models,data.models,r=>r.name||'Не указана');
+  const agents=qSection(root,'Опыт агентных ролей');qBars(agents,data.agents,r=>queenRole[r.name]||r.name);
+  const skills=qSection(root,'Опыт навыков');qBars(skills,data.skills,r=>queenRole[r.name]||r.name);
+  const intents=qSection(root,'Намерения · локальная оценка');qBars(intents,data.intents,r=>r.name);
+  const feedback=qSection(root,'Замечания к предыдущим ответам');for(const r of data.feedback)qLine(feedback,r.created+' · #'+r.target_id,({positive:'Положительное',negative:'Отрицательное',style:'Стиль'} as Record<string,string>)[r.kind]||r.kind);if(!data.feedback.length)feedback.append(qNode('p','Нет явных отзывов.'));
+  const style=qSection(root,'История изменения стиля');for(const r of data.settings_history)qLine(style,queenFields[r.key]?.label||r.key,r.value+' · '+r.created);
+  const strategies=qSection(root,'Текущие стратегии');for(const r of data.strategies)qLine(strategies,r.code,r.status+' · '+r.created);
+  const history=qSection(root,'Хронология опыта');for(const r of data.history)history.append(qNode('p',r.created+' · '+(queenCategory[r.status]||r.status)+' · '+r.intent+' · '+(r.model||'Модель не указана')));
+  history.append(qNode('small','Статистика отражает наблюдаемые события, а не качество решений или IQ.'));
+}
 let queenTab='identity',queenRequest=0,queenSaving=false,queenData:QueenData|null=null;
 let queenRenderKey='';
 function renderQueen(data:QueenData){
-  const root=el('queen-content');root.replaceChildren();const state=data.state;
+  const root=el('queen-content');root.replaceChildren();root.classList.remove('queen-section-enter');requestAnimationFrame(()=>{if(el<HTMLDialogElement>('queen-dialog').open)root.classList.add('queen-section-enter');});const state=data.state;
   if(queenTab==='identity'||queenTab==='mood'){
     const hero=qSection(root,queenTab==='identity'?'Королевский образ':'Моделируемое состояние');qAura(hero);
     qLine(hero,'Настроение',queenMood[state.mood]||'Не определено');qMeter(hero,'Интенсивность',state.intensity);
@@ -596,7 +624,7 @@ function renderQueen(data:QueenData){
     if(queenTab==='memory'){qLine(s,'Записей долговременной памяти',data.memory_count||0);qLine(s,'Активные структурированные сведения',data.counts?.active||0);}
     if(!data.facts?.length)s.append(qNode('p','Пока нет сохранённых сведений.'));
     for(const r of data.facts||[])qFact(s,r);
-    if(queenTab==='memory'){const m=qSection(root,'Недавние записи памяти · до 20');for(const r of data.memories||[]){m.append(qNode('p',r.content,'queen-fact'),qNode('small',r.created));}}
+    if(queenTab==='memory'){if(data.graph)qMemoryGraph(qSection(root,'Карта связей памяти'),data.graph);const m=qSection(root,'Недавние записи памяти · до 20');for(const r of data.memories||[]){m.append(qNode('p',r.content,'queen-fact'),qNode('small',r.created));}}
   }else if(queenTab==='agents'||queenTab==='skills'){
     const s=qSection(root,queenTab==='agents'?'Агентные роли':'Навыки');s.append(qNode('small','Профили одной модели, не отдельные автономные процессы.'));
     for(const [key,value] of Object.entries(data.roles||{})){const item=qNode('article','','queen-fact');item.append(qNode('strong',queenRole[key]||key),qNode('p',value||'Без специального профиля'),qNode('small','Учтённых событий: '+(data.usage?.[key]||0)+(data.selected===key?' · Выбрано в чате':'')));const button=qNode('button',data.selected===key?'Выбрано':'Выбрать') as HTMLButtonElement;button.type='button';button.disabled=data.selected===key;button.onclick=()=>{const name=queenTab==='agents'?'agent':'skill',select=el<HTMLSelectElement>(name+'-select');select.value=key;el(name+'-toggle').classList.toggle('selected',!!key);void loadQueen(true);};item.append(button);s.append(item);}
@@ -605,6 +633,7 @@ function renderQueen(data:QueenData){
     const chart=qSection(root,'Активность по дням · до 14');for(const d of data.daily||[]){qLine(chart,d.day,d.completed+' / '+d.total);const p=document.createElement('progress');p.max=Math.max(1,d.total);p.value=d.completed;p.setAttribute('aria-label','Завершённые ответы '+d.day);chart.append(p);}if(!data.daily?.length)chart.append(qNode('p','История пока пуста.'));
     const history=qSection(root,'Последние события');for(const event of data.events||[])history.append(qNode('p',event.created+' · '+(queenCategory[event.kind]||event.kind)+' · '+(queenMood[event.mood]||event.mood)));
     const versions=qSection(root,'Версии ядра');for(const v of data.versions||[])qLine(versions,v.version,v.created);for(const st of data.strategies||[])qLine(versions,st.code,st.status);
+    qEvolution(root,data.analytics);
     const refl=qSection(root,'Рефлексия выбранной роли');for(const [k,v] of Object.entries(data.reflection||{}))qLine(refl,({observed:'Событий',completed:'Ответов',errors:'Ошибок',stopped:'Остановлено',address_present:'С обращением',mean_elapsed_ms:'Среднее время (мс)'} as Record<string,string>)[k]||k,v);
   }
 }
