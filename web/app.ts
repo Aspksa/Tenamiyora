@@ -155,7 +155,6 @@ async function start(){
     }finally{cloudBusy=false;model.disabled=!loadedModels.length;key.disabled=false;}
   };
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(busy)return;const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
-    notice('Запрос к Cloud.ru…');
     await api('chat',{content:input.value,allow_cloud:true});input.value='';notice('');await refresh();
   });};
 }
