@@ -208,7 +208,7 @@ function firstVisible(children:HTMLCollection,top:number):Element|null{
 }
 function captureScroll(followBottom=true):ScrollAnchor{
   const top=messages.scrollTop, rect=messages.getBoundingClientRect();
-  const follow=followBottom&&!historyMode&&!smoothInProgress()&&nearBottom(messages.scrollHeight,top,messages.clientHeight);
+  const follow=followBottom&&!historyMode&&!smoothInProgress()&&nearBottom(messages.scrollHeight,top,messages.clientHeight,28);
   const row=firstVisible(messages.children,rect.top);
   const body=row?.firstElementChild;
   const node=body?firstVisible(body.children,rect.top)||row:row;
@@ -266,7 +266,7 @@ function renderMessage(m:Message){
   let row=messageNodes.get(m.id);
   if(!row){
     row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
-    row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
+    row.setAttribute('aria-label',m.role==='user'?'Вы':'Тэна (Тэнамийора)');
     row.append(document.createElement('div'));if(m.role==='assistant')row.append(messageCrown());row.append(document.createElement('small'));
     messageNodes.set(m.id,row);
     const next=[...messages.children].find(child=>Number((child as HTMLElement).dataset.id)>m.id);
@@ -319,6 +319,7 @@ async function refresh(force=false){
       const count=(delta.counts?.messages||0)+(delta.counts?.memories||0);
       if(count!==lastDraw){draw(count);lastDraw=count;}
       if(delta.reset&&!historyMode){clearHistory();moreHistory=(delta.messages?.length||0)>=40;}
+      if(anchor&&!anchor.follow&&!delta.reset&&delta.messages?.some(m=>m.role==='assistant'&&m.content.trim()&&m.content!==messageCache.get(m.id)?.content))hasUnreadAnswer=true;
       if(!historyMode)for(const m of delta.messages||[])renderMessage(m);
       revision=delta.revision;
       if(!historyMode)trimHistory(false);
@@ -342,12 +343,18 @@ async function loadOlder(){
     trimHistory(true);restoreScroll(anchor);
   }catch(error){notice(error);}finally{loadingOlder=false;}
 }
-let jumping=false,scrollFrame=0,saveTimer:ReturnType<typeof setTimeout>|undefined;
+let hasUnreadAnswer=false,jumping=false,scrollFrame=0,saveTimer:ReturnType<typeof setTimeout>|undefined;
 let smoothUntil=0;
 function nearBottom(height:number,top:number,viewport:number,threshold=80){return height-top-viewport<threshold;}
 function smoothInProgress(){return performance.now()<smoothUntil;}
 function updateJump(){
-  el('jump-down').hidden=!historyMode&&nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight,110);
+  const near=nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight,hasUnreadAnswer?28:110);
+  if(!historyMode&&near)hasUnreadAnswer=false;
+  const jump=el('jump-down');
+  jump.hidden=!historyMode&&near;
+  jump.classList.toggle('has-unread',hasUnreadAnswer);
+  const title=hasUnreadAnswer?'К новому ответу':'К последнему сообщению';
+  jump.setAttribute('aria-label',title);jump.title=title;
 }
 function scrollToEnd(smooth=false){
   const animate=smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
