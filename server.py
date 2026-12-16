@@ -15,6 +15,7 @@ import chatflow
 import model_catalog
 import freefirst
 import living_memory
+import composer
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -51,6 +52,7 @@ def init():
         CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         """)
         chatflow.init(c)
+        composer.init(c)
 
 def config():
     with db() as c:
@@ -243,12 +245,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Content-Type","").split(";")[0]!="application/json":
                 raise ValueError("JSON required")
             size=int(self.headers.get("Content-Length","0"))
-            if not 0<size<=100000:
+            if not 0<size<=(11500000 if self.path=='/api/composer/upload' else 100000):
                 raise ValueError("Invalid request size")
             body=json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
                 raise ValueError("JSON object required")
-            if self.path=="/api/chat/sync":
+            if self.path=="/api/composer/upload":
+                result=composer.upload(sys.modules[__name__],body)
+            elif self.path=="/api/composer/discard":
+                result=composer.discard(sys.modules[__name__],body)
+            elif self.path=="/api/chat/stop":
+                result=chatflow.stop(sys.modules[__name__])
+            elif self.path=="/api/chat/sync":
                 result=chatflow.sync(sys.modules[__name__],body)
             elif self.path=="/api/chat/start":
                 result=chatflow.start(sys.modules[__name__],body)

@@ -11,7 +11,7 @@ async function session(){
   await sessionTask;
 }
 async function api<T>(path:string, body?:unknown):Promise<T>{
-  const request=()=>fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(path==='update/install'?300000:(path==='cloud/connect'||path==='cloud/refresh')?120000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const request=()=>fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(path==='update/install'?300000:path==='composer/upload'?60000:(path==='cloud/connect'||path==='cloud/refresh')?120000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let response=await request();
   if(response.status===403){await session();response=await request();}
   const data=await response.json();
@@ -151,12 +151,14 @@ function markdown(parent:HTMLElement,raw:string,complete:boolean){
 const messageCache=new Map<number,Message>();
 const messageNodes=new Map<number,HTMLElement>();
 let oldest=0, loadingOlder=false, moreHistory=true, sending=false, stateBusy=false;
-let pending:{id:string;text:string}|null=null;
+type Attachment={id:string;name:string;kind:string;size:number;truncated?:boolean};
+let pending:{id:string;text:string;attachments?:string[];skill?:string;agent?:string}|null=null;
 try{const raw=sessionStorage.getItem('tenamiyora-pending');if(raw){const item=JSON.parse(raw);if(typeof item.id==='string'&&typeof item.text==='string')pending=item;}}catch{}
 function persistPending(){try{if(pending)sessionStorage.setItem('tenamiyora-pending',JSON.stringify(pending));else sessionStorage.removeItem('tenamiyora-pending');}catch{}}
-let revision=-1,active=false,historyMode=false,needRetry=false;
+let revision=-1,active=false,historyMode=false,needRetry=false,generating=false,stopping=false,uploading=false;
+let attachments:Attachment[]=[];
 const MAX_VISIBLE=160;
-type Delta={revision:number;active:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
+type Delta={revision:number;active:boolean;generating?:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
 let updating=false,lastDraw=-1;
 let pollTimer:ReturnType<typeof setTimeout>|undefined,polling=false,pollAgain=false,quietPolls=0,failedPolls=0;
 const messages=el('messages');
@@ -224,7 +226,11 @@ function renderMessage(m:Message){
   row.classList.toggle('generating',m.status==='running');
 }
 function syncSend(){
-  el<HTMLButtonElement>('send').disabled=updating||sending||!!pending||active;
+  const send=el<HTMLButtonElement>('send');
+  send.classList.toggle('is-stop',generating);
+  send.title=generating?'Остановить генерацию':'Отправить сообщение в Cloud.ru';send.setAttribute('aria-label',generating?'Остановить':'Отправить');
+  send.disabled=generating?stopping:updating||sending||!!pending||active||uploading;
+  el('attach-toggle').toggleAttribute('disabled',uploading||sending||!!pending);
   el('retry-chat').hidden=!pending||!needRetry||sending||active||updating;
 }
 function clearHistory(){
@@ -248,7 +254,7 @@ async function refresh(force=false){
   stateBusy=true;
   try{
     const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||''});
-    active=delta.active;
+    active=delta.active;generating=!!delta.generating;if(!generating)stopping=false;
     const anchor=delta.changed||pending?captureScroll():null;
     if(delta.changed){
       el('open-cloud').classList.toggle('configured',!!delta.configured);
@@ -287,7 +293,7 @@ async function sendPending(){
   sending=true;needRetry=false;quietPolls=0;schedulePoll(0);syncSend();notice('');
   const attempt=pending;
   try{
-    await api('chat/start',{request_id:attempt.id,content:attempt.text,allow_cloud:true});
+    await api('chat/start',{request_id:attempt.id,content:attempt.text,allow_cloud:true,attachments:attempt.attachments||[],skill:attempt.skill||'',agent:attempt.agent||''});
     await refresh();
   }catch(error){
     // Even a rejection can race an earlier ambiguous attempt. Keep the same ID.
@@ -296,14 +302,87 @@ async function sendPending(){
   }finally{sending=false;syncSend();}
 }
 async function submitChat(){
-  if(sending||pending||active||updating)return;
-  const input=el<HTMLTextAreaElement>('prompt'),text=input.value.trim();
+  if(generating){await stopAnswer();return;}
+  if(sending||pending||active||updating||uploading)return;
+  const input=el<HTMLTextAreaElement>('prompt'),text=input.value.trim()|| (attachments.length?'Проанализируй доступное содержимое вложений.':'');
   if(!text)return;
   if(historyMode)await latest();
   if(historyMode||pending||sending||active)return;
-  pending={id:crypto.randomUUID().replaceAll('-',''),text};persistPending();showPending();
-  input.value='';messages.scrollTop=messages.scrollHeight;
+  pending={id:crypto.randomUUID().replaceAll('-',''),text,attachments:attachments.map(a=>a.id),skill:el<HTMLSelectElement>('skill-select').value,agent:el<HTMLSelectElement>('agent-select').value};persistPending();showPending();
+  attachments=[];renderAttachments();input.value='';resizeComposer();input.focus({preventScroll:true});messages.scrollTop=messages.scrollHeight;
   await sendPending();
+}
+
+
+async function stopAnswer(){
+  if(stopping||!generating)return;
+  stopping=true;syncSend();
+  try{await api('chat/stop',{});schedulePoll(0);}
+  catch(e){notice(e);stopping=false;syncSend();}
+}
+const accepts:Record<string,string>={document:'.txt,.md,.csv,.json,.xml,.log,.py,.ts,.js,.css,.html,.yaml,.yml,.docx,.pdf,.xlsx,.pptx,.doc',image:'.png,.jpg,.jpeg,.webp',audio:'.mp3,.wav,.ogg,.m4a,.flac,.aac,.webm',video:'.mp4,.mov,.mkv,.avi,.m4v'};
+function resizeComposer(){
+  const input=el<HTMLTextAreaElement>('prompt'),anchor=captureScroll();
+  input.style.height='auto';
+  input.style.height=Math.min(input.scrollHeight,Math.min(240,window.innerHeight*.32))+'px';
+  restoreScroll(anchor);
+}
+function renderAttachments(){
+  const list=el('attachment-list'),anchor=captureScroll();list.replaceChildren();list.hidden=!attachments.length;
+  for(const a of attachments){
+    const chip=document.createElement('div');chip.className='attachment-chip';
+    const name=document.createElement('span');name.textContent=a.name;name.title=a.name;
+    const desc=document.createElement('small');desc.textContent=a.kind==='document'?(a.truncated?'Текст сокращён':'Текст извлечён'):a.kind==='image'?'Vision':'Локально · без анализа';
+    const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='Удалить вложение';remove.setAttribute('aria-label','Удалить '+a.name);
+    remove.onclick=async()=>{try{await api('composer/discard',{id:a.id});attachments=attachments.filter(x=>x.id!==a.id);renderAttachments();}catch(e){notice(e);}};
+    chip.append(name,desc,remove);list.append(chip);
+  }
+  restoreScroll(anchor);
+}
+function fileBase64(file:File):Promise<string>{
+  return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',',2)[1]||'');reader.onerror=()=>reject(new Error('Не удалось прочитать файл'));reader.readAsDataURL(file);});
+}
+async function addFiles(files:File[]){
+  if(uploading||sending||pending)return;
+  uploading=true;syncSend();
+  try{
+    for(const file of files){
+      if(attachments.length>=4)throw new Error('Можно прикрепить до четырёх файлов');
+      if(file.size>8*1024*1024||attachments.reduce((n,a)=>n+a.size,0)+file.size>16*1024*1024)throw new Error('Лимит: 8 МБ на файл, 16 МБ всего');
+      const a=await api<Attachment>('composer/upload',{name:file.name,data:await fileBase64(file)});
+      attachments.push(a);renderAttachments();
+      if(a.kind==='audio'||a.kind==='video'||a.kind==='file')notice('Файл сохранён локально. Его содержимое пока не анализируется моделью.');
+    }
+  }catch(e){notice(e);}
+  finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
+}
+function setupComposer(){
+  const prompt=el<HTMLTextAreaElement>('prompt');
+  prompt.addEventListener('input',resizeComposer);window.addEventListener('resize',resizeComposer);resizeComposer();
+  const names=['attach','skill','agent'];
+  function closeMenus(except=''){for(const name of names){const open=name===except;el(name+'-menu').hidden=!open;el(name+'-toggle').setAttribute('aria-expanded',String(open));}}
+  for(const name of names)el(name+'-toggle').onclick=()=>closeMenus(el(name+'-menu').hidden?name:'');
+  document.addEventListener('click',event=>{if(!(event.target as Element).closest('.composer-menu-wrap'))closeMenus();});
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenus();});
+  const file=el<HTMLInputElement>('attach-input');
+  for(const button of el('attach-menu').querySelectorAll<HTMLButtonElement>('button[data-kind]'))button.onclick=()=>{file.accept=accepts[button.dataset.kind||'document'];closeMenus();file.click();};
+  file.onchange=()=>void addFiles(Array.from(file.files||[]));
+  for(const name of ['skill','agent'])el<HTMLSelectElement>(name+'-select').onchange=()=>{const selected=el<HTMLSelectElement>(name+'-select').value;el(name+'-toggle').classList.toggle('selected',!!selected);closeMenus();prompt.focus({preventScroll:true});};
+  // Native browser speech recognition is optional; browser provider may process audio remotely.
+  const w=window as unknown as {SpeechRecognition?:new()=>any;webkitSpeechRecognition?:new()=>any};
+  const Speech=w.SpeechRecognition||w.webkitSpeechRecognition;
+  let recognition:any=null,listening=false;
+  el('voice').onclick=()=>{
+    if(!Speech){notice('Голосовой ввод не поддерживается браузером. Используйте Win + H в Windows.');return;}
+    if(listening){recognition?.stop();return;}
+    if(!window.confirm('Распознавание речи выполняется браузером и может передавать аудио его поставщику. Продолжить?'))return;
+    recognition=new Speech();recognition.lang='ru-RU';recognition.interimResults=false;recognition.continuous=false;
+    recognition.onstart=()=>{listening=true;el('voice').classList.add('selected');};
+    recognition.onresult=(event:any)=>{const text=Array.from(event.results as ArrayLike<any>).map((r:any)=>r[0].transcript).join(' ');prompt.value=(prompt.value+' '+text).trim().slice(0,16000);resizeComposer();};
+    recognition.onerror=()=>notice('Не удалось распознать речь. Проверьте разрешение микрофона.');
+    recognition.onend=()=>{listening=false;el('voice').classList.remove('selected');prompt.focus({preventScroll:true});};
+    try{recognition.start();}catch(e){notice(e);}
+  };
 }
 
 const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLSelectElement>('model');
@@ -527,7 +606,8 @@ async function start(){
     catch(error){embedding.value=savedEmbedding;notice(error,'settings-notice');}
     finally{cloudBusy=false;embedding.disabled=false;key.disabled=false;model.disabled=!loadedModels.length;renderCatalog();}
   };
+  setupComposer();
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(!busy)void submitChat();};
-  el('prompt').addEventListener('keydown',e=>{const event=e as KeyboardEvent;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!busy)void submitChat();}});
+  el('prompt').addEventListener('keydown',e=>{const event=e as KeyboardEvent;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!busy&&!generating)void submitChat();}});
 }
 start().catch(e=>notice(e));

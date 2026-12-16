@@ -235,3 +235,35 @@ main { grid-template-columns:minmax(230px,clamp(28%,34%,38%)) minmax(0,1fr); }
 .free-panel { display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:12px;background:#100d08; }
 .free-toggle { display:flex;align-items:center;gap:10px;color:var(--text);font-size:13px; }
 .free-toggle input { width:16px;height:16px;flex:none;accent-color:var(--gold); }
+
+/* Composer: a single floating surface, no decorative-only controls. */
+#chat-form { position:relative; flex-direction:column; align-items:stretch; gap:5px; width:min(100%,850px); flex:none; padding:10px 12px 9px; border:1px solid #554321; border-radius:24px; background:rgba(14,12,9,.83); box-shadow:0 10px 32px #0008; animation:composer-in .25s ease-out; transition:border-color .18s,box-shadow .18s; }
+#chat-form:focus-within { border-color:#a27e36; box-shadow:0 0 18px #d4af5712,0 10px 32px #0008; }
+#prompt { display:block; flex:none; width:100%; min-height:46px; max-height:min(240px,32vh); resize:none; border:0; border-radius:14px; padding:8px 9px; background:transparent; font:inherit; font-size:clamp(15px,1vw,17px); line-height:1.55; outline:none; overflow-y:auto; transition:height .12s ease; }
+#prompt:focus-visible { outline:none; }
+.composer-toolbar,.composer-tools,.composer-actions { display:flex;align-items:center;gap:6px;min-width:0; }
+.composer-toolbar { justify-content:space-between; }
+.composer-icon { width:36px;height:36px;flex:none;padding:8px;display:grid;place-items:center;background:transparent;border:1px solid transparent;border-radius:12px;color:#b8a47a;transition:background .16s,color .16s; }
+.composer-icon svg { width:20px;height:20px; }
+.composer-icon:hover,.composer-icon.selected,.composer-icon[aria-expanded=true] { color:var(--gold);background:#20190d;border-color:#46351a; }
+.composer-menu-wrap { position:relative; }
+.composer-pop { position:absolute;bottom:calc(100% + 10px);left:0;z-index:20;min-width:190px;max-width:min(240px,65vw);display:flex;flex-direction:column;gap:4px;padding:8px;background:#110e09;border:1px solid #51401f;border-radius:13px;box-shadow:0 10px 35px #000b;animation:composer-in .15s ease-out; }
+.composer-pop button { text-align:left;padding:8px 10px;border-color:transparent;background:transparent;color:var(--text);font-size:13px; }
+.composer-pop button:hover { background:#21190e; }
+.composer-pop select { width:100%;min-width:0;background:#0d0b08;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px; }
+#send { align-self:center;width:39px;height:39px;min-width:0;transition:background .16s,opacity .16s; }
+#send .stop-square { display:none; }
+#send.is-stop .send-arrow { display:none; }
+#send.is-stop .stop-square { display:block; }
+#send:not(:disabled):hover .send-arrow { animation:arrow-rise .25s ease-out; }
+@keyframes arrow-rise { 50% { transform:translateY(-2px); } }
+@keyframes composer-in { from { opacity:0; } to { opacity:1; } }
+#attachment-list { display:flex;gap:6px;flex-wrap:wrap;max-height:120px;overflow:auto; }
+.attachment-chip { display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:1px 5px;max-width:100%;padding:7px 8px;border:1px solid #43351e;border-radius:10px;background:#17120a;animation:composer-in .2s ease-out; }
+.attachment-chip span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;font-size:12px; }
+.attachment-chip small { grid-column:1;font-size:10px;color:var(--muted); }
+.attachment-chip button { grid-column:2;grid-row:1/3;border:0;background:transparent;padding:0;align-self:center;line-height:1.2;font-size:20px; }
+.chat { overflow:visible; }
+#messages { min-height:0; }
+@container (max-width:520px) { #chat-form { border-radius:18px;padding:7px 8px; } .composer-icon { width:32px;height:32px;padding:6px; } #send { width:36px;height:36px; } .composer-toolbar,.composer-tools,.composer-actions { gap:3px; } .composer-pop { min-width:150px; } }
+@media(prefers-reduced-motion:reduce) { #chat-form,#prompt,.composer-pop,.attachment-chip,#send .send-arrow { animation:none!important;transition:none!important; } }

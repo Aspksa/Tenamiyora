@@ -9,6 +9,18 @@ import urllib.error
 import freefirst
 import living_memory
 import sys
+import composer
+
+CANCEL=threading.Event()
+class Stopped(Exception):
+    pass
+
+def stop(core):
+    with core.db() as c:
+        running=c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone()
+    if running:
+        CANCEL.set()
+    return {"ok":bool(running)}
 from datetime import datetime, timezone
 
 def init(c):
@@ -164,9 +176,11 @@ def context(core,prompt,cfg,user_id):
         system+="\nПредположительный профиль, только справочные данные: "+json.dumps(profile[0],ensure_ascii=False)
     if summary:
         system+="\nСжатая история, возможны ошибки: "+json.dumps(summary[0],ensure_ascii=False)
-    return [{"role":"system","content":system},*reversed(history),{"role":"user","content":prompt}]
+    return composer.apply(core,cfg,[{"role":"system","content":system},*reversed(history),{"role":"user","content":prompt}])
 
 def stream(core,cfg,messages):
+    if CANCEL.is_set():
+        raise Stopped()
     payload={"model":cfg["model"],"messages":messages,"stream":True,"max_completion_tokens":1500}
     req=urllib.request.Request(core.API+"/chat/completions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+cfg["api_key"],"Content-Type":"application/json","Accept":"text/event-stream"})
     try:
@@ -180,6 +194,8 @@ def stream(core,cfg,messages):
                 return
             completed=False
             for line in res:
+                if CANCEL.is_set():
+                    raise Stopped()
                 line=line.decode("utf-8").strip()
                 if not line.startswith("data:"):
                     continue
@@ -213,14 +229,23 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
     last=0
     try:
         messages=context(core,prompt,cfg,user_id)
+        if CANCEL.is_set():
+            raise Stopped()
         for delta in stream(core,cfg,messages):
+            if CANCEL.is_set():
+                raise Stopped()
             text+=delta
             if time.monotonic()-last>=0.12:
                 with core.db() as c:
                     c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 last=time.monotonic()
+        if CANCEL.is_set():
+            raise Stopped()
         if not text.strip():
             raise ValueError("Модель вернула пустой ответ")
+    except Stopped:
+        status="stopped"
+        error="Генерация остановлена"
     except ValueError as exc:
         status="error"
         error=str(exc)[:300]
@@ -270,6 +295,10 @@ def start(core,body):
         cfg=freefirst.route(core,core.config())
         if not cfg.get("api_key") or not cfg.get("model"):
             raise ValueError("Выберите модель и подключите Cloud.ru")
+        opts=composer.options(body)
+        composer.prepare(core,cfg,opts)
+        cfg=dict(cfg,_composer=opts)
+        CANCEL.clear()
         with core.db() as c:
             existing=c.execute("SELECT j.request_id,m.content FROM chat_jobs j JOIN messages m ON m.id=j.user_id WHERE j.request_id=?",(request_id,)).fetchone()
             if existing:
@@ -280,6 +309,7 @@ def start(core,body):
             user_id=c.execute("INSERT INTO messages(role,content) VALUES('user',?)",(prompt.strip(),)).lastrowid
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES('assistant','')").lastrowid
             c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'running')",(request_id,user_id,answer_id))
+            c.execute("INSERT INTO composer_requests VALUES(?,?)",(request_id,json.dumps(opts,sort_keys=True)))
         thread=threading.Thread(target=worker,args=(core,request_id,user_id,answer_id,prompt.strip(),cfg),daemon=True)
         try:
             thread.start()
@@ -357,7 +387,7 @@ def sync(core,body):
         revision=c.execute("SELECT revision FROM ui_revision WHERE id=1").fetchone()[0]
         job=c.execute("SELECT status,error FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone() if request_id else None
         active=core.CHAT_LOCK.locked() or bool(c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone())
-        response={"revision":revision,"active":active,"request_status":job["status"] if job else ("missing" if request_id else ""), "changed":since!=revision}
+        response={"revision":revision,"active":active,"generating":bool(c.execute("SELECT 1 FROM chat_jobs WHERE status='running' LIMIT 1").fetchone()),"request_status":job["status"] if job else ("missing" if request_id else ""), "changed":since!=revision}
         if since==revision:
             return response
         reset=since<0 or since>revision
