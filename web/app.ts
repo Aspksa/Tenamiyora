@@ -28,7 +28,7 @@ function draw(count:number){
 }
 async function refresh(){
   current=await api<State>('state');
-  el('status').textContent=current.configured?'Cloud.ru':'';
+  el('open-cloud').classList.toggle('configured',current.configured);
   draw(current.counts.messages+current.counts.memories);
   const messages=el('messages');messages.replaceChildren();
   for(const m of current.messages){
@@ -57,18 +57,13 @@ async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target=
 async function start(){
   token=(await api<{token:string}>('session')).token;
   await refresh();
-  function tab(update:boolean){
-    el('cloud-panel').hidden=update;
-    el('update-panel').hidden=!update;
-    el('cloud-tab').setAttribute('aria-pressed',String(!update));
-    el('update-tab').setAttribute('aria-pressed',String(update));
-  }
   let pendingCommit='';
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
-  el('cloud-tab').onclick=()=>tab(false);
-  el('update-tab').onclick=()=>tab(true);
-  el('settings').onclick=()=>{model.value=current.model;key.value='';notice('','settings-notice');tab(false);dialog.showModal();};
+  const updateDialog=el<HTMLDialogElement>('update-dialog');
+  el('open-cloud').onclick=()=>{model.value=current.model;key.value='';notice('','settings-notice');dialog.showModal();};
+  el('open-update').onclick=()=>updateDialog.showModal();
+  el('close-update').onclick=()=>updateDialog.close();
   if(current.update_result)el('update-info').textContent=current.update_result;
   checkButton.onclick=()=>void guarded(checkButton,async()=>{
     pendingCommit='';installButton.disabled=true;
@@ -97,7 +92,7 @@ async function start(){
   el<HTMLButtonElement>('load').onclick=()=>void guarded(el('load'),()=>settings(true),'settings-notice');
   el<HTMLButtonElement>('clear-key').onclick=()=>void guarded(el('clear-key'),async()=>{await api('settings',{api_key:''});key.value='';await refresh();notice('Ключ удалён','settings-notice');},'settings-notice');
   el<HTMLFormElement>('settings-form').onsubmit=e=>{e.preventDefault();void guarded((e.submitter as HTMLButtonElement),()=>settings(false),'settings-notice');};
-  el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
+  el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(busy)return;const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
     notice('Запрос к Cloud.ru…');
     await api('chat',{content:input.value,allow_cloud:true});input.value='';notice('');await refresh();
   });};
