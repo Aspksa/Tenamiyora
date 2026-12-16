@@ -177,14 +177,9 @@ async function sendPending(){
     await api('chat/start',{request_id:attempt.id,content:attempt.text,allow_cloud:true});
     await refresh();
   }catch(error){
-    if(error instanceof ApiError&&error.status===400){
-      // A definite validation rejection: reconcile first; no automatic replay.
-      try{await refresh();}catch{}
-      if(pending&&pending.id===attempt.id){const input=el<HTMLTextAreaElement>('prompt');if(!input.value)input.value=attempt.text;pending=null;persistPending();document.getElementById('optimistic')?.remove();notice(error);}
-    }else{
-      notice('Связь прервана. Проверяем состояние отправки; повтор возможен только с тем же ID.');
-      try{await refresh();}catch{}
-    }
+    // Even a rejection can race an earlier ambiguous attempt. Keep the same ID.
+    notice(error instanceof ApiError?error.message:'Связь прервана. Проверяем состояние отправки; повтор возможен только с тем же ID.');
+    try{await refresh();}catch{}
   }finally{sending=false;syncSend();}
 }
 async function submitChat(){

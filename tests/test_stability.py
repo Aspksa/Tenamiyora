@@ -42,6 +42,14 @@ class StabilityTests(unittest.TestCase):
         self.assertFalse(result["active"])
         self.assertEqual(result["request_status"],"interrupted")
 
+    def test_same_id_cannot_be_reused_for_another_prompt(self):
+        with server.db() as c:
+            u=c.execute("INSERT INTO messages(role,content) VALUES('user','first')").lastrowid
+            a=c.execute("INSERT INTO messages(role,content) VALUES('assistant','answer')").lastrowid
+            c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'done')",("test_request_123456",u,a))
+        with self.assertRaises(ValueError):
+            chatflow.start(server,{"request_id":"test_request_123456","content":"different","allow_cloud":True})
+
     def test_model_roles(self):
         chat,emb=chatflow.model_roles([{"id":"chat-a"},{"id":"bge-m3"},{"id":"rerank-a"},{"id":"unknown","type":"embedding"}])
         self.assertEqual(chat,["chat-a"])

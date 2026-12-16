@@ -19,11 +19,13 @@ def init(c):
       PRIMARY KEY(memory_id,model)
     );
     CREATE INDEX IF NOT EXISTS jobs_answer ON chat_jobs(answer_id);
+    CREATE INDEX IF NOT EXISTS jobs_status ON chat_jobs(status);
     """)
     c.executescript("""
     CREATE TABLE IF NOT EXISTS ui_revision(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
     INSERT OR IGNORE INTO ui_revision VALUES(1,0);
     CREATE TABLE IF NOT EXISTS message_revision(message_id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS message_revision_idx ON message_revision(revision);
     CREATE TABLE IF NOT EXISTS memory_meta(memory_id INTEGER PRIMARY KEY, category TEXT NOT NULL, importance INTEGER NOT NULL);
     CREATE TRIGGER IF NOT EXISTS ui_msg_insert AFTER INSERT ON messages BEGIN
       UPDATE ui_revision SET revision=revision+1 WHERE id=1;
@@ -255,7 +257,7 @@ def start(core,body):
         if not cfg.get("api_key") or not cfg.get("model"):
             raise ValueError("Выберите модель и подключите Cloud.ru")
         with core.db() as c:
-            existing=c.execute("SELECT request_id FROM chat_jobs WHERE request_id=?",(request_id,)).fetchone()
+            existing=c.execute("SELECT j.request_id,m.content FROM chat_jobs j JOIN messages m ON m.id=j.user_id WHERE j.request_id=?",(request_id,)).fetchone()
             if existing:
                 if existing["content"]!=prompt.strip():
                     raise ValueError("Request ID already used for another message")
