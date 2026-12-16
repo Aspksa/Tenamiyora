@@ -1,6 +1,10 @@
 :root {
   color-scheme: dark;
-  font-family: system-ui, sans-serif;
+  --font-ui: "Anthropic Sans", "Anthropic Sans Text", "Segoe UI", "Noto Sans", Roboto, system-ui, sans-serif;
+  --font-code: "Anthropic Mono", "Cascadia Mono", Consolas, monospace;
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.55;
   --bg: #050505;
   --surface: #0e0d0b;
   --gold: #d4af57;
@@ -115,3 +119,40 @@ button,dialog { transition:background .18s,border-color .18s; }
 .msg table { border-collapse:collapse; width:100%; font-size:.9em; }
 .msg th,.msg td { padding:7px; border-bottom:1px solid var(--line); text-align:left; }
 .msg hr { border:0;border-top:1px solid var(--line); }
+
+/* Claude-inspired typography: local fonts only, with Cyrillic-friendly fallbacks. */
+body, button, input, textarea, select, option, dialog, label { font-family:var(--font-ui); }
+button, input, textarea, select { font-size:14px; }
+.brand { font-family:var(--font-ui); font-weight:600; letter-spacing:2.4px; }
+.chat { font-size:16px; line-height:1.75; }
+#messages { gap:26px; padding:16px 4px 30px 0; }
+.msg { min-width:0; line-height:1.75; letter-spacing:normal; }
+.msg.user { font-size:15px; line-height:1.65; max-width:85%; padding:12px 17px; }
+.msg.assistant { width:100%; max-width:100%; padding:4px 0; font-size:16px; }
+.msg p { margin:0 0 .85em; }
+.msg p:last-child { margin-bottom:0; }
+.msg ul,.msg ol { margin:.8em 0 1em; padding-inline-start:1.65em; }
+.msg li { margin:.45em 0; padding-inline-start:.18em; line-height:1.7; white-space:pre-wrap; }
+.msg li::marker { color:var(--gold); font-weight:600; }
+.msg li:last-child { margin-bottom:0; }
+.msg strong { font-weight:650; color:#f6f0e5; }
+.msg h1,.msg h2,.msg h3,.msg h4,.msg h5,.msg h6 { font-family:var(--font-ui); line-height:1.35; font-weight:600; margin:1.3em 0 .55em; letter-spacing:-.015em; }
+.msg h1 { font-size:1.5em; }
+.msg h2 { font-size:1.3em; }
+.msg h3 { font-size:1.15em; }
+.msg h4,.msg h5,.msg h6 { font-size:1em; }
+.msg.assistant > div > :first-child { margin-top:0; }
+.msg blockquote { margin:1em 0; padding:.45em 0 .45em 1em; line-height:1.7; }
+.msg pre { margin:1em 0; padding:14px 16px; font-family:var(--font-code); font-size:13px; line-height:1.6; }
+.msg code { font-family:var(--font-code); font-size:.88em; }
+.msg pre code { font-size:inherit; }
+.msg table { font-size:14px; line-height:1.55; }
+.msg th,.msg td { padding:9px 10px; }
+.msg th { color:var(--light-gold); font-weight:600; }
+#prompt { font-size:16px; line-height:1.6; }
+dialog { font-size:14px; line-height:1.6; }
+dialog h2 { font-size:20px; font-weight:600; letter-spacing:-.015em; }
+dialog label { font-size:13px; font-weight:500; }
+#cloud-panel select { font-size:14px; line-height:1.5; }
+#settings-notice,#update-notice,.cloud-hint,.update-source { line-height:1.65; }
+@media(max-width:720px) { .chat { padding:16px 12px; } .msg.user { max-width:92%; } #messages { gap:20px; } }
