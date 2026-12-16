@@ -102,7 +102,7 @@ def record(c,event_id,cfg,status,prompt,source_id=None):
         mood={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}.get(mode,mood)
     if status=="error":mood="concern"
     if status=="stopped":mood="calm"
-    if status=="done" and mood=="calm":mood="joy" if re.search(r"(?i)\b(спасибо|получилось)\b",prompt) else "calm"
+    if status=="done" and mood in ("calm","proud") and re.search(r"(?i)\b(спасибо|получилось|молодец|отлично)\b",prompt):mood="joy"
     inserted=c.execute("INSERT OR IGNORE INTO queen_events(event_id,source_id,kind,mood,mode,agent,skill) VALUES(?,?,?,?,?,?,?)",
       (event_id,source_id,status,mood,mode,opts.get("agent",""),opts.get("skill",""))).rowcount
     if not inserted:return

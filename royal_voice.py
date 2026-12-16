@@ -64,7 +64,9 @@ def plan(c,prompt,user_id=None):
     config=rd.settings(c)
     item=rd.command(s)
     if item:config[item[0]]=item[1]
-    mode=classify(prompt,previous_mode(c,user_id) if continuation(s) else "royal")
+    follow=continuation(s) or s in CORRECTIONS or rd.feedback(s)=="negative"
+    previous=previous_mode(c,user_id) if follow else "royal"
+    mode=previous if s in CORRECTIONS or rd.feedback(s)=="negative" else classify(prompt,previous)
     # Explicit preferences override heuristics, but a serious context never invites sarcasm.
     length=config["length"]
     if re.search(r"\b(кратко|коротко|без воды)\b",s):length="short"
@@ -102,7 +104,7 @@ def speech_evidence(c,user_id,mode,prompt):
     same=[r for r in rows if r["mode"]==mode and bond.eligible(r["content"])]
     # Only explicit praise of the answer itself; don't infer satisfaction from generic thanks.
     praised=[r for r in same if r["kind"]=="positive" and normalized(r["request"]) in ("хороший ответ","так лучше","вот так хорошо")]
-    lengths=sorted(len(r["content"]) for r in praised)
+    lengths=sorted(len(r["content"]) for r in praised[:8])
     openings={}
     for r in c.execute("""SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id
        WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done')
@@ -114,7 +116,7 @@ def speech_evidence(c,user_id,mode,prompt):
         if len(words)>=3:
             key=" ".join(words)
             openings[key]=openings.get(key,0)+1
-    return {"positive_lengths":lengths[-8:],"repeated_openings":[k for k,v in openings.items() if v>=2][:4]}
+    return {"positive_lengths":lengths,"repeated_openings":[k for k,v in openings.items() if v>=2][:4]}
 
 @lru_cache(maxsize=64)
 def style_text(items):
@@ -128,6 +130,7 @@ def context(c,prompt,cfg,user_id=None):
     if config["humor"]=="off":rules.append("Без шуток и сарказма.")
     if policy["continuation"]:rules.append("Продолжай последнюю тему, учитывай выбранные номера; не повторяй уже сделанное и не считай короткую команду просьбой о коротком ответе.")
     if policy["correction"] or rd.feedback(normalized(prompt))=="negative":rules.append("Исправь конкретное замечание, сохрани остальные требования; если причина неясна, не выдумывай её.")
+    elif rd.feedback(normalized(prompt))=="positive":rules.append("Прими похвалу естественно и коротко, без самовосхваления и навязчивого нового предложения.")
     if normalized(prompt)!=rd.clean(prompt):rules.append("Распознана знакомая короткая реплика с опечаткой. Исходный текст остаётся неизменным.")
     if re.search(r"(?i)\b(не предлага[йть]|хватит|без предложений|только ответ)\b",prompt):
         rules.append("Не добавляй инициативных предложений в текущий ответ.")

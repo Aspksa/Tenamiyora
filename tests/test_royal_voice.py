@@ -28,6 +28,9 @@ class VoiceTests(unittest.TestCase):
         with server.db() as c:
             self.assertEqual(v.plan(c,"Далше",100)["mode"],"creative")
             self.assertEqual(v.plan(c,"1 2 3",100)["length"],"auto")
+            self.assertEqual(v.plan(c,"Все 75 делай",100)["mode"],"creative")
+            self.assertEqual(v.plan(c,"слишком длинно",100)["mode"],"creative")
+            self.assertEqual(v.plan(c,"слишком длинно",100)["length"],"short")
             self.assertEqual(chatflow.page(c)[-1]["dialogue_mode"],"creative")
 
     def test_preferences_and_correction_do_not_overwrite(self):
