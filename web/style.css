@@ -63,3 +63,12 @@ body { padding-left:var(--rail); }
 .menu-icon.configured::after { content:""; position:absolute; right:6px; top:6px; width:5px; height:5px; border-radius:50%; background:var(--light-gold); }
 #update-dialog > #close-update { margin-top:12px; width:100%; }
 @media(max-width:720px) { :root { --rail:52px; } .menu-icon { width:40px;height:40px;padding:8px; } .side-menu { gap:8px; } }
+
+.cloud-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.cloud-heading h2 { margin:0; }
+.cloud-close { width:36px;height:36px;padding:0;font-size:23px;background:transparent;border-color:transparent; }
+#cloud-panel select { width:100%; min-width:0; font:inherit; border:1px solid var(--line); border-radius:12px; padding:11px 14px; color:var(--text); background:var(--surface); }
+#cloud-panel select:focus-visible { outline:2px solid var(--gold); outline-offset:2px; }
+#cloud-panel select:disabled { opacity:.55; }
+#settings-notice { margin:4px 0; min-height:1.4em; }
+.cloud-hint { color:var(--muted); font-size:12px; line-height:1.5; margin:0; }

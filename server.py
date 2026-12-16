@@ -66,9 +66,9 @@ def state():
         counts = {t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("messages","memories")}
     return {"update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
 
-def cloud(path, payload=None):
-    cfg = config()
-    key = cfg.get("api_key")
+def cloud(path, payload=None, key=None):
+    if key is None:
+        key = config().get("api_key")
     if not key:
         raise ValueError("Сначала сохраните ключ Cloud.ru")
     req = urllib.request.Request(API+path, data=json.dumps(payload).encode() if payload is not None else None,
@@ -80,6 +80,26 @@ def cloud(path, payload=None):
         raise ValueError("Cloud.ru: HTTP "+str(e.code)) from None
     except (urllib.error.URLError, TimeoutError):
         raise ValueError("Cloud.ru недоступен. Проверьте сеть.") from None
+
+def connect_cloud(body):
+    cfg = config()
+    replacing = "api_key" in body
+    key = body.get("api_key") if replacing else cfg.get("api_key","")
+    if not isinstance(key,str) or not key.strip() or len(key)>4096 or any(ord(ch)<32 for ch in key):
+        raise ValueError("Введите корректный API-ключ")
+    key = key.strip()
+    data = cloud("/models",key=key)
+    if not isinstance(data,dict) or not isinstance(data.get("data"),list):
+        raise ValueError("Cloud.ru вернул неверный список моделей")
+    models = sorted({m["id"] for m in data["data"] if isinstance(m,dict) and isinstance(m.get("id"),str) and m["id"]})
+    selected = cfg.get("model","")
+    if selected not in models:
+        selected = ""
+    if replacing:
+        save_config({"api_key":key,"model":selected})
+    elif selected != cfg.get("model",""):
+        save_config({"model":selected})
+    return {"models":models,"model":selected}
 
 def add_memory(body):
     note = str(body.get("content","")).strip()
@@ -193,6 +213,11 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
+            elif self.path=="/api/cloud/status":
+                cfg=config()
+                result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model","")}
+            elif self.path=="/api/cloud/connect":
+                result=connect_cloud(body)
             elif self.path=="/api/settings":
                 save_config(body)
                 result={"ok":True}

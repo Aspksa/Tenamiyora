@@ -38,17 +38,65 @@ async function refresh(){
   }
   messages.scrollTop=messages.scrollHeight;
 }
-const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLInputElement>('model');
-async function settings(load:boolean){
-  const body:Record<string,string>={model:model.value};
-  if(key.value.trim())body.api_key=key.value;
-  await api('settings',body);key.value='';await refresh();
-  if(load){
-    const result=await api<{models:string[]}>('models',{});
-    const list=el('models');list.replaceChildren();
-    for(const id of result.models){const option=document.createElement('option');option.value=id;list.append(option);}
-    notice('Моделей: '+result.models.length,'settings-notice');
-  }else dialog.close();
+const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLSelectElement>('model');
+let cloudBusy=false;
+let keyTimer:ReturnType<typeof setTimeout>|undefined;
+let loadedModels:string[]=[];
+let savedModel='';
+function renderModels(ids:string[],selected:string){
+  loadedModels=ids;
+  model.replaceChildren();
+  const placeholder=document.createElement('option');
+  placeholder.value='';placeholder.textContent=ids.length?'Выберите модель':'Нет доступных моделей';
+  placeholder.disabled=true;model.append(placeholder);
+  for(const id of ids){
+    const option=document.createElement('option');option.value=id;option.textContent=id;model.append(option);
+  }
+  model.value=ids.includes(selected)?selected:'';
+  model.disabled=cloudBusy||!ids.length;
+}
+async function loadCloud(newKey?:string){
+  if(cloudBusy)return;
+  cloudBusy=true;key.disabled=true;model.disabled=true;
+  notice('Загрузка моделей…','settings-notice');
+  try{
+    const result=await api<{models:string[];model:string}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
+    savedModel=result.model;
+    if(newKey!==undefined)key.value='';
+    key.placeholder='Ключ сохранён · вставьте новый для замены';
+    el('open-cloud').classList.add('configured');
+    renderModels(result.models,savedModel);
+    notice(result.models.length?'Доступно моделей: '+result.models.length:'Нет доступных моделей','settings-notice');
+  }catch(error){
+    notice(error,'settings-notice');
+    if(newKey!==undefined)key.focus();
+  }finally{
+    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;
+  }
+}
+function scheduleKey(){
+  clearTimeout(keyTimer);
+  const value=key.value.trim();
+  if(!value)return;
+  keyTimer=setTimeout(()=>void loadCloud(value),650);
+}
+async function openCloud(){
+  clearTimeout(keyTimer);
+  if(!cloudBusy){key.value='';key.placeholder='Вставьте API-ключ';}
+  dialog.showModal();
+  if(cloudBusy)return;
+  notice('','settings-notice');
+  try{
+    const cfg=await api<{configured:boolean;model:string}>('cloud/status',{});
+    savedModel=cfg.model;
+    if(cfg.configured){
+      key.placeholder='Ключ сохранён · вставьте новый для замены';
+      if(!key.value.trim()&&!cloudBusy)await loadCloud();
+    }else{
+      renderModels([],'');
+      if(!key.value.trim())notice('Вставьте ключ для подключения','settings-notice');
+    }
+  }catch(error){notice(error,'settings-notice');}
 }
 async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target='notice'){
   button.disabled=true;notice('',target);
@@ -61,7 +109,7 @@ async function start(){
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
   const updateDialog=el<HTMLDialogElement>('update-dialog');
-  el('open-cloud').onclick=()=>{model.value=current.model;key.value='';notice('','settings-notice');dialog.showModal();};
+  el('open-cloud').onclick=()=>void openCloud();
   el('open-update').onclick=()=>updateDialog.showModal();
   el('close-update').onclick=()=>updateDialog.close();
   if(current.update_result)el('update-info').textContent=current.update_result;
@@ -89,9 +137,23 @@ async function start(){
     }
   };
   el('close').onclick=()=>dialog.close();
-  el<HTMLButtonElement>('load').onclick=()=>void guarded(el('load'),()=>settings(true),'settings-notice');
-  el<HTMLButtonElement>('clear-key').onclick=()=>void guarded(el('clear-key'),async()=>{await api('settings',{api_key:''});key.value='';await refresh();notice('Ключ удалён','settings-notice');},'settings-notice');
-  el<HTMLFormElement>('settings-form').onsubmit=e=>{e.preventDefault();void guarded((e.submitter as HTMLButtonElement),()=>settings(false),'settings-notice');};
+  key.addEventListener('input',scheduleKey);
+  key.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(keyTimer);const value=key.value.trim();if(value)void loadCloud(value);}});
+  key.addEventListener('blur',()=>{if(key.value.trim()&&!cloudBusy){clearTimeout(keyTimer);void loadCloud(key.value.trim());}});
+  dialog.addEventListener('close',()=>{if(key.value.trim()&&!cloudBusy){clearTimeout(keyTimer);void loadCloud(key.value.trim());}});
+  model.onchange=async()=>{
+    if(cloudBusy||!model.value)return;
+    const selected=model.value;
+    model.disabled=true;key.disabled=true;cloudBusy=true;
+    try{
+      await api('settings',{model:selected});
+      savedModel=selected;
+      notice('Модель выбрана','settings-notice');
+    }catch(error){
+      model.value=savedModel;
+      notice(error,'settings-notice');
+    }finally{cloudBusy=false;model.disabled=!loadedModels.length;key.disabled=false;}
+  };
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(busy)return;const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
     notice('Запрос к Cloud.ru…');
     await api('chat',{content:input.value,allow_cloud:true});input.value='';notice('');await refresh();
