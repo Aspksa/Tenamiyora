@@ -1,4 +1,5 @@
 """Local-only royal control center. No model calls or mutable identity."""
+import royal_skills
 import royal_companion
 import queen
 import royal_dialogue as rd
@@ -49,6 +50,7 @@ def read(c,tab,agent="",skill="",days=30):
         data["initiative"]=royal_initiative.snapshot(c)
         data["memory_health"]=living_memory.health(c)
         data["intelligence"]=royal_intelligence.snapshot(c)
+        data["skill_report"]=royal_skills.report(c)
         data["companion"]=royal_companion.snapshot(c)
         data["soul"]=royal_soul.snapshot(c)
         data["soul"]["model_quality"]=[dict(r) for r in c.execute("""SELECT e.model,COUNT(*) total,SUM(q.drift) drift,SUM(q.repaired) repaired FROM royal_voice_quality q JOIN royal_experience e ON e.answer_id=q.answer_id GROUP BY e.model ORDER BY total DESC LIMIT 10""")]
@@ -67,6 +69,9 @@ def read(c,tab,agent="",skill="",days=30):
     if tab in ("dialogue","settings"):
         result["dialogue"]=rd.snapshot(c)
     if tab=="memory":
+        result["preferences"]=royal_skills.preferences(c)
+        result["reminders"]=royal_skills.reminders(c)
+        result["timeline"]=royal_companion.notes(c)
         result["goals"]=read(c,"goals",agent,skill,days)["facts"]
         result["counts"]=dict(c.execute("SELECT status,COUNT(*) FROM queen_facts GROUP BY status"))
         result["graph"]=evolution.memory_map(c)

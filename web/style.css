@@ -815,3 +815,58 @@ body.chat-focus #messages { --reading-width:min(100%,70ch); }
   #queen-dialog .queen-main-chart .crown-switch button{font-size:12px;padding:5px 6px}
 }
 .msg .restore-text{display:block;margin:8px 0;padding:6px 12px;color:#ffe1a0;font-size:13px;border:1px solid #806331;border-radius:8px;background:#21190d}
+
+/* Local activity in the conversation */
+.skill-mind{--ink:#9fc4fa}.skill-heart{--ink:#f4adaf}.skill-voice{--ink:#ebca86}
+.skill-growth{--ink:#94dfbb}.skill-initiative{--ink:#f5eede}.skill-memory{--ink:#cfb4ff}
+.skill-strip{font:13px/1.5 "Segoe UI",sans-serif;white-space:normal;margin-top:10px;width:100%;color:#c6bbab}
+.skill-strip summary,.skill-library summary{display:flex;align-items:center;gap:6px 12px;cursor:pointer;list-style:none;flex-wrap:wrap}
+.skill-strip summary::-webkit-details-marker,.skill-library summary::-webkit-details-marker{display:none}
+.skill-strip summary{width:fit-content;padding:3px 0}
+.skill-badge{display:inline-flex;align-items:center;color:var(--ink);gap:5px;font-weight:500;line-height:1.55}
+.skill-badge svg{width:16px;height:16px;flex:none}
+.skill-strip .skill-expand{color:#c3b69e;display:inline-flex;align-items:center;gap:8px}
+.skill-expand::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
+.skill-strip[open] .skill-expand::after{transform:translateY(2px) rotate(225deg)}
+.skill-strip summary:hover .skill-expand{color:#ffe7b0}
+.skill-progress{color:#f3d9a8}
+.skill-progress::before,.skill-adapt::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 7px 2px 0;background:currentColor}
+.skill-adapt{color:#99dbb6}
+.skill-list{margin:8px 0 0;padding:5px 12px 8px;border-left:2px solid #6c5333;background:#e8c58506}
+.skill-list>strong{display:block;color:#ecd5ab;font-weight:600;margin-bottom:4px}
+.skill-entry{display:grid;grid-template-columns:minmax(135px,28%) 1fr;gap:10px;padding:5px 0}
+.skill-entry .skill-badge{align-self:start}
+.skill-rules{border-color:#5c9e78}
+.skill-library{max-height:350px;overflow:auto;scrollbar-width:thin;margin-top:10px}
+.skill-library summary{padding:9px 5px}
+.skill-library details{border-bottom:1px solid var(--rule);padding:0 4px 4px}
+.skill-library summary>span:first-child{width:2em;color:var(--quiet);font-size:13px}
+.skill-library summary>span:last-child{margin-left:auto;color:var(--quiet)}
+.skill-library details p{font-size:14px}
+.skill-settings form,.skill-quiet,#skill-reminder:not([hidden]){display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.skill-settings form input:first-child{flex:1;min-width:min(190px,100%)}
+.skill-settings input,.skill-settings select,#queen-content input[type=search]{font:inherit;min-width:0;max-width:100%;padding:8px 10px;background:#100e16;color:var(--paper);border:1px solid #504456;border-radius:8px;color-scheme:dark}
+#queen-content input[type=search]{width:100%}
+.skill-settings button,#skill-reminder button{font-size:13px;padding:7px 10px}
+.skill-settings .queen-note{flex-wrap:wrap}
+.skill-settings .queen-note span{flex:1 1 130px}
+.skill-quiet{padding-top:12px;border-top:1px solid var(--rule)}
+.skill-quiet span{margin-right:auto}
+#skill-reminder:not([hidden]){padding:8px 12px;border-left:2px solid #d5ae66;background:#19150f;font-size:14px;max-height:25vh;overflow:auto}
+#skill-reminder span:nth-child(2){flex:1;overflow-wrap:anywhere}
+.skill-origin{outline:2px solid #dfb46c;outline-offset:3px}
+@container(max-width:540px){.skill-entry{display:flex;flex-direction:column;gap:2px}.skill-strip summary{gap:4px 9px}}
+@media(prefers-reduced-motion:no-preference){
+ .skill-strip summary .skill-badge{animation:skill-in .32s ease-out}
+ .skill-progress::before{animation:pulse 1.4s ease-in-out infinite}
+ @keyframes skill-in{from{opacity:.3;transform:translateY(3px)}to{opacity:1;transform:none}}
+}
+.skill-base{padding:7px 0;color:#d9c7aa}
+.skill-base>summary::before{content:"＋"}
+.skill-base[open]>summary::before{content:"−"}
+.skill-face{display:block;width:46px;flex:none}
+@media(prefers-reduced-motion:no-preference){
+ .skill-face .queen-plume{transform-origin:110px 110px;animation:plume-sway 4.5s ease-in-out infinite alternate}
+ .skill-face .lively .queen-plume{animation-duration:2.1s}
+ .skill-face .queen-portrait>g:nth-child(odd) .queen-plume{animation-delay:-1.6s}
+}

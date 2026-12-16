@@ -1,4 +1,5 @@
 """Royal Dialogue 10.0. One local voice policy, no independent model requests."""
+import royal_skills
 import royal_companion
 import json
 import re
@@ -351,6 +352,9 @@ def context(c,prompt,cfg,user_id=None):
     if re.search(r"(?i)\b(не предлага[йть]|хватит|без предложений|только ответ)\b",prompt):
         rules.append("Не добавляй инициативных предложений в текущий ответ.")
     evidence=speech_evidence(c,user_id,mode,prompt)
+    if "_skills" in cfg:
+        if evidence["repeated_openings"] or evidence["recurring_phrases"]:royal_skills.mark(cfg["_skills"],53)
+        if evidence["presentation_corrections"] and config["adaptation"]=="auto":royal_skills.mark(cfg["_skills"],46)
     if evidence["repeated_openings"]:rules.append("Избегай повторяющихся необязательных вступлений.")
     if evidence["recurring_phrases"] and mode in ("royal","playful","attentive"):
         rules.append("Не повторяй без повода недавние образные обороты и титулы.")
@@ -365,4 +369,4 @@ def context(c,prompt,cfg,user_id=None):
         ceiling=user_id if user_id is not None else 9223372036854775807
         recent=[rd.clean(r[0]) for r in c.execute("SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done') ORDER BY m.id DESC LIMIT 8",(ceiling,))]
         data["совместные_шутки"]=[r[0] for r in c.execute("SELECT content FROM dialogue_jokes ORDER BY id DESC LIMIT 12") if bond.eligible(r[0]) and not any(rd.clean(r[0]) in text for text in recent)][:3]
-    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)+royal_soul.context(c,prompt,policy,scene_action(prompt,cfg))+royal_companion.context(c,prompt,policy)
+    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)+royal_soul.context(c,prompt,policy,scene_action(prompt,cfg))+royal_companion.context(c,prompt,policy,cfg.get("_skills"))

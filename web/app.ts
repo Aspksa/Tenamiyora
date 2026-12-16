@@ -1,6 +1,6 @@
-type Message = {id:number;user_id?:number;role:string;content:string;dialogue_mode?:string;initiative?:number;local_repair?:number;status?:string;error?:string;request_id?:string};
+type Message = {skills?:Trace;id:number;user_id?:number;role:string;content:string;dialogue_mode?:string;initiative?:number;local_repair?:number;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
-type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
+type State = {skill_catalog:Record<string,Skill>;embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
 let token = '';
 let current:State;
@@ -195,7 +195,7 @@ function persistPending(){try{if(pending)sessionStorage.setItem('tenamiyora-pend
 let revision=-1,active=false,historyMode=false,needRetry=false,generating=false,stopping=false,uploading=false;
 let attachments:Attachment[]=[];
 const MAX_VISIBLE=160;
-type Delta={revision:number;active:boolean;generating?:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
+type Delta={reminder?:Reminder;revision:number;active:boolean;generating?:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
 let updating=false,lastDraw=-1;
 let pollTimer:ReturnType<typeof setTimeout>|undefined,polling=false,pollAgain=false,quietPolls=0,failedPolls=0;
 const messages=el('messages');
@@ -268,9 +268,212 @@ function restoreFailedText(userId:number){
   input.value=source.content;resizeComposer();input.focus();
   notice('Восстановлен только текст. Проверьте модель и вложения перед отправкой.');
 }
+type Skill={title:string;group:string;hint:string};
+type Trace={debut?:boolean;checks?:string[];actions:number[];cues:number[];applied:string[];phase:string};
+type Reminder={id:number;label:string;due?:number};
+const skillIcons:Record<string,string>={
+  mind:'M12 2 3 8l9 14 9-14Z M3 8h18M8 8l4 14 4-14-4-6Z',
+  heart:'M12 21C9 18 2 14 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 6-7 10-10 13Z',
+  memory:'M12 6Q7 2 2 5v14q5-3 10 1 5-4 10-1V5q-5-3-10 1v14',
+  voice:'M3 6l5 5 4-8 4 8 5-5-3 11H6ZM7 21h10',
+  growth:'M5 19C1 7 11 5 21 3c0 10-3 19-16 16ZM3 22 15 10',
+  initiative:'M12 2Q12 12 22 12 12 12 12 22 12 12 2 12 12 12 12 2Z'
+};
+const skillMarks:Record<number,string>={
+  1:'M3 5h18v12H9l-5 4v-4H3ZM7 9h10M7 13h5',
+  2:'M10 14a5 5 0 0 1 0-7l3-3a5 5 0 0 1 7 7l-2 2M14 10a5 5 0 0 1 0 7l-3 3a5 5 0 0 1-7-7l2-2',
+  3:'M4 5h5v5H4zM15 14h5v5h-5zM9 7h8v7M15 17H6v-7',
+  4:'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0ZM15 15l6 6M7 10h6',
+  5:'M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8 12l3 3 5-6',
+  6:'M5 22V3h14l-4 5 4 5H5',
+  7:'M12 21V10L5 3M5 9V3h6M12 10l7-7M13 3h6v6',
+  8:'M9 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM21 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM9 6h9v6M15 9l3 3 3-3',
+  11:'M7 8a5 5 0 1 1 8 4l-3 3v1M12 20v1',
+  12:'M4 4h16v13H9l-5 4ZM8 9h8M8 13h4',
+  14:'M3 4h4v4H3zM10 6h11M3 12h4v4H3zM10 14h11M10 19h8',
+  15:'M3 6l2 2 4-5M12 6h9M3 16l2 2 4-5M12 16h9',
+  16:'M2 12h4l3-7 5 14 4-7h4',
+  21:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 9h1M15 9h1M8 14q4 6 8 0',
+  24:'M2 6l6 5 4-8 4 8 6-5-3 12H5ZM7 21h10',
+  30:'M8 3h8l5 5v8l-5 5H8l-5-5V8ZM8 12h8',
+  31:'M4 5h16v16H4ZM8 3v5M16 3v5M4 10h16M8 15h3',
+  33:'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1Z',
+  34:'M6 3h12v18l-6-5-6 5ZM9 8l2 2 4-4',
+  35:'M2 6h8l2 3h10v12H2ZM5 13h14',
+  37:'M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18ZM12 7v5l4 2',
+  39:'M4 4l8 8v9M20 4l-8 8M9 18l3 3 3-3',
+  43:'M4 11a8 8 0 1 1 2 7M4 5v6h6M12 8v5l4 2',
+  44:'M4 4h10v4M20 14v6H4V4M13 12l8-9M15 3h6v6',
+  50:'M3 12h2M8 7v10M12 3v18M16 7v10M20 12h1',
+  53:'M3 10V7h16l-3-3M21 14v3H5l3 3',
+  57:'M4 19 16 3l5 5L6 21H3ZM13 7l4 4',
+  63:'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  67:'M3 20h18M6 16v-4M12 16V8M18 16V4',
+  79:'M5 3h14v18H5ZM8 12l3 3 5-6',
+  86:'M5 10a7 7 0 1 1 14 0v5l2 3H3l2-3ZM10 21h4',
+  88:'M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12Z'
+};
+
+function skillBadge(id:number){
+  const skill=current.skill_catalog[id];
+  const badge=qNode('span','','skill-badge skill-'+skill.group);
+  const icon=qSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.7,'stroke-linejoin':'round','stroke-linecap':'round','aria-hidden':'true'});
+  icon.append(qSvg('path',{d:skillMarks[id]||skillIcons[skill.group]}));
+  badge.append(icon,qNode('span',skill.title));badge.title=skill.hint;
+  return badge;
+}
+function drawSkills(row:HTMLElement,m:Message){
+  const trace=m.skills;if(!trace||!current.skill_catalog)return;
+  const previous=row.querySelector<HTMLDetailsElement>('.skill-strip');
+  const phase=m.status==='running'?(m.content?'stream':trace.phase):m.status;
+  const stamp=JSON.stringify([phase,trace]);
+  if(previous?.dataset.stamp===stamp)return;
+  const rail=document.createElement('details');rail.className='skill-strip';rail.dataset.stamp=stamp;rail.open=previous?.open||false;
+  const top=qNode('summary'),active=m.status==='running';
+  const actions=trace.actions.filter(i=>current.skill_catalog[i]),cues=trace.cues.filter(i=>current.skill_catalog[i]);
+  if(active){
+    const text=phase==='preparing'?'Подготовка контекста':phase==='stream'?'Получение ответа':'Ожидание модели';
+    const face=qNode('span','','skill-face');
+    qAura(face,{'Игривость':m.dialogue_mode==='playful'?75:20,'Сосредоточенность':m.dialogue_mode==='work'?85:50},'live-'+m.id);
+    top.append(face,qNode('span',text,'skill-progress'));
+  }
+  const base=[1,16,28,49,50,59,80,2,36];
+  const specific=actions.filter(i=>!base.includes(i));
+  const main=[...cues,...specific,50,1].filter(i=>cues.includes(i)||actions.includes(i));
+  const picks=[...new Set(main)].slice(0,2);
+  for(const id of picks)top.append(skillBadge(id));
+  top.append(qNode('span','Навыки','skill-expand'));
+  rail.append(top);
+  if(trace.applied.length)top.insertBefore(qNode('span',trace.debut?'Новое правило':'Адаптация','skill-adapt'),top.lastChild);
+  const build=()=>{
+    if(!rail.open||rail.childElementCount>1)return;
+    for(const [name,ids] of [['Подсказки для модели',cues],['Локальная обработка',specific],['Базовые настройки',actions.filter(i=>base.includes(i))]] as [string,number[]][]){
+      if(!ids.length)continue;
+      const panel=qNode('div','','skill-list');panel.append(qNode('strong',name));
+      for(const id of ids){
+        const line=qNode('div','','skill-entry');line.append(skillBadge(id),qNode('span',current.skill_catalog[id].hint));panel.append(line);
+      }
+      if(name==='Базовые настройки'){
+        const more=document.createElement('details');more.className='skill-base';
+        more.append(qNode('summary',name));panel.firstChild?.remove();more.append(panel);rail.append(more);
+      }else rail.append(panel);
+    }
+    if(trace.checks?.length){
+      const checks=qNode('div','','skill-list');
+      checks.append(qNode('strong','Проверка оформления'));
+      for(const check of trace.checks)checks.append(qNode('div',check));
+      rail.append(checks);
+    }
+    if(trace.applied.length){
+      const panel=qNode('div','','skill-list skill-rules');panel.append(qNode('strong',trace.debut?'Первое применение правила в журнале':'Правила адаптации в контексте'));
+      for(const rule of trace.applied)panel.append(qNode('div',rule));
+      rail.append(panel);
+    }
+  };
+  rail.addEventListener('toggle',build);build();
+  if(previous)previous.replaceWith(rail);else row.insertBefore(rail,row.lastElementChild);
+}
+async function skillChange(body:unknown){
+  await api('personality/skills',body);
+  await loadQueen(true);
+}
+function displayReminder(item?:Reminder|null){
+  const old=el('skill-reminder');
+  if(!item){old.hidden=true;old.replaceChildren();delete old.dataset.id;return;}
+  if(old.dataset.id===String(item.id))return;
+  old.hidden=false;old.dataset.id=String(item.id);
+  const done=qNode('button','Готово') as HTMLButtonElement;done.type='button';
+  done.onclick=async()=>{
+    try{await api('personality/skills',{op:'dismiss',id:item.id});displayReminder(null);}
+    catch(e){notice(e);}
+  };
+  old.replaceChildren(skillBadge(86),qNode('span',item.label),done);
+}
+function skillReport(root:HTMLElement,report:any){
+  qFold(root,'Личные навыки и развитие',body=>{
+    const log=qSection(body,'Дневник развития');
+    log.append(qNode('small','До 500 последних завершённых ответов. Отзывы относятся ко всему ответу, а не к отдельному навыку.'));
+    if(report.goal)log.append(qNode('p',report.goal));
+    if(!report.journal.length)log.append(qNode('p','Здесь появятся правила, использованные в новых ответах.'));
+    for(const r of report.journal)qLine(log,r.day+' UTC',r.rules.join(' '));
+    const library=qSection(body,'Личные навыки');
+    const filter=document.createElement('input');filter.type='search';filter.placeholder='Название или номер навыка';filter.setAttribute('aria-label',filter.placeholder);
+    const list=qNode('div','','skill-library');
+    const stats=new Map<number,any>(report.stats.map((r:any)=>[r.id,r]));
+    const render=()=>{
+      list.replaceChildren();
+      const query=filter.value.trim().toLowerCase();
+      for(const [key,skill] of Object.entries(current.skill_catalog)){
+        if(query&&key!==query&&!skill.title.toLowerCase().includes(query))continue;
+        const item=document.createElement('details'),head=qNode('summary'),data=stats.get(Number(key));
+        head.append(qNode('span',key),skillBadge(Number(key)),qNode('span',data?data.uses+' ×':'—'));
+        item.append(head,qNode('p',skill.hint));
+        if(data)item.append(qNode('small','Отзывы на ответы с этим навыком · за '+data.positive+' · против '+data.negative));
+        list.append(item);
+      }
+      if(!list.children.length)list.append(qNode('p','Совпадений нет'));
+    };
+    filter.oninput=render;render();library.append(filter,list);
+  });
+}
+function skillMemory(root:HTMLElement,data:QueenData){
+  const card=qSection(root,'Напоминания и тишина');card.classList.add('queen-wide','skill-settings');
+  const prefs=data.preferences;
+  const form=document.createElement('form'),label=document.createElement('input'),date=document.createElement('input');
+  label.required=true;label.maxLength=180;label.placeholder='О чём напомнить?';label.setAttribute('aria-label',label.placeholder);
+  date.type='datetime-local';date.required=true;date.setAttribute('aria-label','Время напоминания на этом устройстве');
+  const submit=document.createElement('button');submit.textContent='Добавить';
+  form.append(label,date,submit);
+  form.onsubmit=async e=>{
+    e.preventDefault();submit.disabled=true;
+    try{await skillChange({op:'remind',label:label.value,due:Math.floor(new Date(date.value).getTime()/1000)});}
+    catch(error){notice(error,'queen-status');}finally{submit.disabled=false;}
+  };
+  card.append(qNode('small','По местному времени. Появятся в открытом чате, когда вы не печатаете. Текст остаётся на устройстве.'),form);
+  for(const item of data.reminders||[]){
+    const row=qNode('div','','queen-note'),remove=document.createElement('button');remove.type='button';remove.textContent='Удалить';
+    remove.onclick=()=>skillChange({op:'dismiss',id:item.id}).catch(e=>notice(e,'queen-status'));
+    row.append(qNode('span',new Date(item.due!*1000).toLocaleString('ru-RU')+' · '+item.label),remove);card.append(row);
+  }
+  const quiet=qNode('div','','skill-quiet');
+  quiet.append(qNode('span',prefs.quiet_until*1000>Date.now()?'Тишина до '+new Date(prefs.quiet_until*1000).toLocaleString('ru-RU'):'Приостановить инициативу и напоминания'));
+  for(const min of [60,480,1440,0]){
+    const b=document.createElement('button');b.type='button';b.textContent=min?min/60+' ч':'Снять паузу';
+    b.onclick=()=>skillChange({op:'quiet',minutes:min}).catch(e=>notice(e,'queen-status'));quiet.append(b);
+  }
+  card.append(quiet);
+  const history=qSection(root,'Хронология бесед');history.classList.add('queen-wide','skill-settings');
+  const ttl=document.createElement('select');ttl.setAttribute('aria-label','Срок подбора записей');
+  for(const d of [0,7,30,90])ttl.add(new Option(d?'За '+d+' дней':'Без ограничения по дате',String(d)));
+  ttl.value=String(prefs.ttl);ttl.onchange=()=>skillChange({op:'ttl',days:Number(ttl.value)}).catch(e=>{ttl.value=String(prefs.ttl);notice(e,'queen-status');});
+  history.append(ttl,qNode('small','Фильтр для подборки из 30 записей, включая подсказки для модели и инициативу. История чата и общая память сохраняются.'));
+  if(!data.timeline?.length)history.append(qNode('p','Напишите «Запомни проект …», «Запомни переживание …» или «Обсудим позже …».'));
+  for(const n of data.timeline||[]){
+    const row=qNode('div','','queen-note'),source=document.createElement('button');source.type='button';source.textContent='Источник №'+n.source_id;
+    source.onclick=async()=>{
+      try{
+        el<HTMLDialogElement>('queen-dialog').close();
+        await showSource(n.source_id);
+      }catch(e){notice(e);}
+    };
+    row.append(qNode('small',new Date(n.created*1000).toLocaleDateString('ru-RU')+' · '+n.kind),qNode('span',n.content),source);history.append(row);
+  }
+}
+async function showSource(id:number){
+  if(!messageNodes.has(id)){
+    const page=await api<{messages:Message[]}>('history',{before:id+1});
+    if(!page.messages.some(m=>m.id===id)){notice('Источник больше не доступен.');return;}
+    clearHistory();historyMode=true;moreHistory=page.messages.length===40;
+    for(const m of page.messages)renderMessage(m);
+    trimHistory(true);
+  }
+  const node=messageNodes.get(id)!;
+  node.scrollIntoView({block:'center'});node.classList.add('skill-origin');setTimeout(()=>node.classList.remove('skill-origin'),2500);
+}
+
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
-  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative&&old.local_repair===m.local_repair)return;
+  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative&&old.local_repair===m.local_repair&&JSON.stringify(old.skills)===JSON.stringify(m.skills))return;
   messageCache.set(m.id,m);
   let row=messageNodes.get(m.id);
   if(!row){
@@ -284,6 +487,7 @@ function renderMessage(m:Message){
   const body=row.firstElementChild!;
   if(m.role==='assistant'&&m.content.trim()&&!old?.content.trim()&&(m.status==='running'||old?.status==='running'))body.classList.add('text-emerge');
   if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'){markdown(body as HTMLElement,m.content,m.status!=='running');}else body.textContent=m.content;}
+  drawSkills(row,m);
   const error=row.lastElementChild!;
   error.textContent=m.error||(m.local_repair?'Локальная художественная ремарка':m.initiative?'Начала разговор сама':'');
   if(m.status==='error'&&m.role==='assistant'&&m.user_id){
@@ -331,6 +535,7 @@ async function refresh(force=false){
     const present=!document.hidden&&document.hasFocus()&&!historyMode&&!sending&&!pending&&!active&&!updating&&!uploading&&!attachments.length&&!el<HTMLTextAreaElement>('prompt').value.trim()&&!document.querySelector('dialog[open]')&&nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight);
     const requestId=pending?.id||'';
     const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:requestId,present});
+    if(present)displayReminder(delta.reminder);
     active=delta.active;generating=!!delta.generating;if(!generating)stopping=false;
     const anchor=delta.changed||pending?captureScroll():null;
     if(delta.changed){
@@ -610,7 +815,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;outcomes?:any[];voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;companion?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={skill_report?:any;preferences?:any;reminders?:Reminder[];timeline?:any[];revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;outcomes?:any[];voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;companion?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -622,18 +827,18 @@ function qSection(root:HTMLElement,title:string){const s=qNode('section','','que
 function qLine(root:HTMLElement,title:string,value:string|number){const r=qNode('div','','queen-line');r.append(qNode('span',title),qNode('strong',String(value)));root.append(r);}
 function qMeter(root:HTMLElement,title:string,value:number){qLine(root,title,value+'/100');const p=document.createElement('progress');p.max=100;p.value=Math.min(100,Math.max(0,value));p.setAttribute('aria-label',title);root.append(p);}
 function qFact(root:HTMLElement,r:any){const item=qNode('article','','queen-fact');item.append(qNode('small',(queenCategory[r.category]||r.category)+' · '+(queenCategory[r.status]||r.status)),qNode('strong',r.key),qNode('p',r.value),qNode('small',r.created||''));root.append(item);}
-function qAura(root:HTMLElement,scores:Record<string,number>){
+function qAura(root:HTMLElement,scores:Record<string,number>,gradientId='tail-gold'){
   const lively=scores['Игривость']>=50, focused=scores['Сосредоточенность']>=72;
   const svg=qSvg('svg',{viewBox:'0 0 220 220',class:'queen-portrait'+(lively?' lively':''),'aria-hidden':'true'});
   const path=(parent:SVGElement,d:string,fill:string,stroke='none')=>parent.append(qSvg('path',{d,fill,stroke,'stroke-width':1.4,'stroke-linejoin':'round'}));
-  const defs=qSvg('defs'),gradient=qSvg('linearGradient',{id:'tail-gold',x1:0,x2:0,y1:1,y2:0});
+  const defs=qSvg('defs'),gradient=qSvg('linearGradient',{id:gradientId,x1:0,x2:0,y1:1,y2:0});
   for(const [offset,color] of [['0%','#362412'],['54%','#b18a4d'],['82%','#fff4d8'],['100%','#de9d38']])
     gradient.append(qSvg('stop',{offset,'stop-color':color}));
   defs.append(gradient);svg.append(defs);
   for(let i=0;i<20;i++){
     const g=qSvg('g',{transform:'rotate('+(i*18+9)+' 110 110)'});
     const plume=qSvg('g',{class:'queen-plume'});
-    path(plume,'M110 100Q84 47 110 5Q109 20 119 35Q132 54 110 100','url(#tail-gold)','#51371c');
+    path(plume,'M110 100Q84 47 110 5Q109 20 119 35Q132 54 110 100','url(#'+gradientId+')','#51371c');
     path(plume,'M110 87Q119 58 110 32Q124 55 110 87','#fff5dc');
     g.append(plume);svg.append(g);
   }
@@ -973,6 +1178,7 @@ function renderQueen(data:QueenData){
       for(const k of ['Спокойствие','Любопытство','Игривость'])qMeter(highlights,k,data.companion.scores[k]);
       hero.append(highlights);qCompanion(root,data.companion);
     }
+    if(data.skill_report)skillReport(root,data.skill_report);
     qDashboard(root,data.dashboard,data.companion?.scores);
     if(data.growth){
       const g=data.growth,sec=qSection(root,'Саморазвитие · Free Only');sec.classList.add('queen-wide','queen-growth');
@@ -1046,6 +1252,7 @@ function renderQueen(data:QueenData){
     qFold(root,'Точные настройки',body=>{for(const [key,field] of Object.entries(queenFields)){const label=qNode('label','','queen-setting');const select=document.createElement('select');select.setAttribute('aria-label',field.label);for(const [value,name] of field.options){const op=document.createElement('option');op.value=value;op.textContent=name;select.append(op);}select.value=config[key];select.onchange=()=>void saveQueenStyle({settings:{[key]:select.value}});label.append(qNode('span',field.label),select);body.append(label);}const reset=qNode('button','Восстановить стиль') as HTMLButtonElement;reset.type='button';reset.onclick=()=>void saveQueenStyle({reset:true});body.append(reset);});
     qFold(root,'Речевые привычки',d=>{qLine(d,'Повторяющиеся вступления',data.dialogue.stats.repeated_openings);qLine(d,'Сохранённые шутки',data.dialogue.stats.remembered_jokes);for(const phrase of data.dialogue.stats.repeated_phrases)d.append(qNode('p',phrase));});
   }else if(queenTab==='memory'){
+    if(data.preferences)skillMemory(root,data);
     const s=qSection(root,'Память');qLine(s,'Записей долговременной памяти',data.memory_count||0);qLine(s,'Активные структурированные сведения',data.counts?.active||0);if(data.graph)qMemoryGraph(s,data.graph);
     qBond(root,data.bond,true);
     qFold(root,'Цели, проекты и задачи',body=>{if(!data.goals?.length)body.append(qNode('p','Пока нет сохранённых целей.'));for(const r of data.goals||[])qFact(body,r);});
@@ -1335,6 +1542,7 @@ async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target=
 async function start(){
   await session();
   current=await api<State>('state?compact=1');
+  const reminder=qNode('aside');reminder.id='skill-reminder';reminder.hidden=true;reminder.setAttribute('role','status');el('chat-form').before(reminder);
   await refresh(true);showPending();
   el('edit-pending').onclick=()=>void editPending();
   el('older').onclick=()=>void loadOlder();el('latest').onclick=()=>void latest(true);el('retry-chat').onclick=()=>void sendPending();

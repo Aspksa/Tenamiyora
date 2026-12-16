@@ -1,4 +1,5 @@
 """Tenamiyora local core. Python standard library only."""
+import royal_skills
 import royal_companion
 import json
 import logging
@@ -78,6 +79,7 @@ def init():
         royal_intelligence.init(c)
         royal_soul.init(c)
         royal_companion.init(c)
+        royal_skills.init(c)
 
 def config():
     with db() as c:
@@ -111,7 +113,7 @@ def state(compact=False):
         messages = chatflow.page(c)
         memories = [] if compact else [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY id DESC LIMIT 100")]
         counts = {t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("messages","memories")}
-    return {"embedding_model":cfg.get("embedding_model",""), "update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
+    return {"skill_catalog":royal_skills.catalog(),"embedding_model":cfg.get("embedding_model",""), "update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
 
 def cloud(path, payload=None, key=None):
     if key is None:
@@ -354,6 +356,10 @@ class Handler(BaseHTTPRequestHandler):
                 opts=composer.options(body)
                 with db() as c:
                     result=royal_panel.response(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30),body.get("known",""))
+            elif self.path=="/api/personality/skills":
+                with db() as c:
+                    c.execute("BEGIN IMMEDIATE")
+                    result=royal_skills.change(c,body)
             elif self.path=="/api/personality/forget-note":
                 with db() as c:
                     royal_companion.forget(c,body.get("source_id"))

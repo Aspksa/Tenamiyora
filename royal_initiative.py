@@ -1,4 +1,5 @@
 """Occasional local conversation starters, with explicit opt-out and no cloud calls."""
+import royal_skills
 import royal_companion
 import time
 import threading
@@ -65,6 +66,7 @@ def snapshot(c):
 def maybe_send(c,now=None,hour=None):
     now=int(time.time()) if now is None else int(now)
     hour=datetime.fromtimestamp(now).hour if hour is None else hour
+    if royal_skills.preferences(c)["quiet_until"]>now or royal_skills.due(c,now):return None
     if hour>=QUIET_START or hour<QUIET_END:return None
     state=snapshot(c)
     if not state["enabled"] or now-state["last_sent"]<COOLDOWN:return None
@@ -92,6 +94,11 @@ def maybe_send(c,now=None,hour=None):
     mid=c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(content,)).lastrowid
     c.execute("INSERT INTO initiative_messages VALUES(?,?,?)",(mid,now,kind))
     c.execute("UPDATE initiative_state SET last_sent=?,total=total+1 WHERE id=1",(now,))
+    cfg={}
+    trace=royal_skills.init_trace(cfg)
+    royal_skills.mark(trace,81,87)
+    if topic and content==topic:royal_skills.mark(trace,82)
+    royal_skills.save(c,mid,cfg,"done")
     return mid
 
 def tick(core,present):
