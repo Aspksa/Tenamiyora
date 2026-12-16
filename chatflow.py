@@ -13,6 +13,7 @@ import composer
 import personality
 import queen
 import royal_dialogue
+import royal_evolution
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -165,13 +166,15 @@ def context(core,prompt,cfg,user_id):
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt,user_id)
+        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt,user_id)+royal_evolution.context(c,prompt,user_id)
     history=[]
     remaining=24000
     for row in rows:
         text=row["content"]
-        if len(text)>remaining:
+        if remaining<=0:
             break
+        if len(text)>remaining:
+            text=text[-remaining:] if row["role"]=="assistant" else text[:remaining]
         history.append({"role":row["role"],"content":text})
         remaining-=len(text)
     notes=retrieve(core,prompt,cfg)
@@ -268,6 +271,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                     personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
                     queen.record(c,request_id,cfg,status,prompt,user_id)
                     royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
+                    royal_evolution.record(c,request_id,prompt,text,user_id,answer_id,status,cfg)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:

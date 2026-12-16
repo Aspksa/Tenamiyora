@@ -3,6 +3,7 @@ import queen
 import royal_dialogue as rd
 import personality
 import composer
+import royal_evolution as evolution
 
 TABS={"identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
 
@@ -32,6 +33,7 @@ def read(c,tab,agent="",skill=""):
         result["dialogue"]=rd.snapshot(c)
     if tab=="memory":
         result["counts"]=dict(c.execute("SELECT status,COUNT(*) FROM queen_facts GROUP BY status"))
+        result["graph"]=evolution.memory_map(c)
         result["memory_count"]=c.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
         result["facts"]=[dict(r) for r in c.execute("SELECT category,key,value,status,created FROM queen_facts WHERE status IN ('active','conflict') ORDER BY id DESC LIMIT 50")]
         result["memories"]=[dict(r) for r in c.execute("SELECT substr(content,1,400) content,created FROM memories ORDER BY id DESC LIMIT 20")]
@@ -43,6 +45,7 @@ def read(c,tab,agent="",skill=""):
         column="agent" if tab=="agents" else "skill"
         result["usage"]=dict(c.execute(f"SELECT {column},COUNT(*) FROM queen_events GROUP BY {column}"))
     if tab=="development":
+        result["analytics"]=evolution.analytics(c)
         result["reflection"]=personality.reflection_stats(c,agent,skill)
         result["dialogue"]=rd.snapshot(c)
         result["versions"]=[dict(r) for r in c.execute("SELECT version,created FROM queen_versions ORDER BY created,version")]
