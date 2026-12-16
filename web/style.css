@@ -42,8 +42,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px so
 .msg { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; padding:12px 16px; }
 .msg.user { align-self:flex-end; max-width:90%; background:#1b160d; border-radius:18px; }
 .msg.assistant { align-self:flex-start; max-width:96%; padding-left:0; }
-.consent { display:flex; align-items:flex-start; gap:8px; line-height:1.5; font-size:12px; }
-.consent input { flex:none; margin:3px 0 0; accent-color:var(--gold); }
 #notice,#settings-notice { min-height:1em; color:var(--gold); overflow-wrap:anywhere; font-size:13px; }
 #notice:empty { display:none; }
 dialog { width:min(94vw,540px); max-height:90vh; overflow:auto; border:1px solid #66502c; border-radius:18px; padding:24px; background:var(--surface); color:var(--text); }

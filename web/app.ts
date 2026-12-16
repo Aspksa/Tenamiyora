@@ -98,7 +98,6 @@ async function start(){
   el<HTMLButtonElement>('clear-key').onclick=()=>void guarded(el('clear-key'),async()=>{await api('settings',{api_key:''});key.value='';await refresh();notice('Ключ удалён','settings-notice');},'settings-notice');
   el<HTMLFormElement>('settings-form').onsubmit=e=>{e.preventDefault();void guarded((e.submitter as HTMLButtonElement),()=>settings(false),'settings-notice');};
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
-    if(!el<HTMLInputElement>('allow').checked)throw new Error('Разрешите облачный запрос.');
     notice('Запрос к Cloud.ru…');
     await api('chat',{content:input.value,allow_cloud:true});input.value='';notice('');await refresh();
   });};
