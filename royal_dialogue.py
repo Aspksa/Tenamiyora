@@ -4,7 +4,7 @@ import json
 import re
 import queen
 
-VERSION="3.0"
+VERSION="10.0"
 TONE_DEFAULTS={"pride":"balanced","wit":"balanced","playfulness":"balanced","strictness":"balanced","expression":"balanced","adaptation":"auto"}
 DEFAULTS={"length":"auto","complexity":"auto","humor":"balanced","warmth":"balanced","address":"вы"}
 ALLOWED={"length":{"auto","short","detailed"},"complexity":{"auto","simple","technical"},"humor":{"off","balanced","playful"},"warmth":{"reserved","balanced","warm"},"address":{"ты","вы"}}
@@ -64,7 +64,7 @@ def command(prompt):
 def feedback(prompt):
     s=clean(prompt)
     if s in ("спасибо","отлично","молодец","хороший ответ","так лучше","вот так хорошо"):return "positive"
-    if s in ("не то","неправильно","плохо","перепиши","не понравилось","не так","слишком длинно","слишком коротко"):return "negative"
+    if s in ("не то","неправильно","плохо","перепиши","не понравилось","не так","слишком длинно","слишком коротко","слишком сложно"):return "negative"
     if s in ("слишком много шуток","без шуток","больше юмора","отвечай кратко","отвечай подробно"):return "style"
     return "none"
 

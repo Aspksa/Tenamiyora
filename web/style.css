@@ -573,3 +573,18 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 #queen-dialog .queen-fold{padding:0 10px 3px}#queen-dialog .queen-fold>summary{font-size:13px;padding:8px 0}
 #queen-dialog .queen-section h3{font-weight:500;letter-spacing:.015em}
 @media(max-width:600px){.queen-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Royal Dialogue 10.0 — tiny crown outside the markdown reading surface. */
+.msg.assistant{position:relative;padding-inline-start:27px}
+.message-crown{position:absolute;inset-inline-start:0;top:.23em;width:17px;height:17px;color:#b6954c;pointer-events:none;opacity:.85}
+.msg[data-dialogue-mode=playful] .message-crown{color:#ecd7a6}
+.msg[data-dialogue-mode=intellectual] .message-crown{color:#b4a47b}
+.msg[data-dialogue-mode=work] .message-crown{color:#a99058}
+.msg[data-dialogue-mode=attentive] .message-crown{color:#c6a69a}
+.msg[data-dialogue-mode=creative] .message-crown{color:#e4c67f}
+.msg.generating .message-crown{animation:royal-message-pulse 1.8s ease-in-out infinite}
+.msg[data-answer-status=error] .message-crown,.msg[data-answer-status=interrupted] .message-crown{opacity:.55}
+@keyframes royal-message-pulse{0%,100%{opacity:.55}50%{opacity:1;filter:drop-shadow(0 0 4px #b6954c66)}}
+.page-idle .message-crown{animation-play-state:paused}
+@media(prefers-reduced-motion:reduce){.msg.generating .message-crown{animation:none}}
+@container(max-width:520px){.msg.assistant{padding-inline-start:21px}.message-crown{width:14px;height:14px}}

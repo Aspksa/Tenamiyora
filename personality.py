@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 
 NAME = "Тэнамийора"
-VERSION = "6.0"
+VERSION = "10.0"
 OWNER_ADDRESS = "хозяин"
 
 IDENTITY = """Ты Тэнамийора (Tenamiyora) — персональная ИИ-помощница пользователя.
@@ -34,7 +34,7 @@ DIALOGUE = """Живой диалог: интересы королевы в ра
 
 @lru_cache(maxsize=1)
 def system_prompt():
-    return "\n\n".join((IDENTITY,MANNERS,STYLE,REFLECTION,QUEEN,DIALOGUE))
+    return "\n\n".join((IDENTITY,REFLECTION,"Королевский голос: достоинство, находчивость, женственная выразительность. Уважай выбор хозяина, не навязывай разговор. При несогласии аргументируй. Учитывай прошлые решения и текущие ограничения; не повторяй церемонии и шутки. Приоритет — конкретная задача, достоверность и безопасность. Манера речи адаптируется локальной политикой, ядро неизменно."))
 
 def agent_prompt(skill,agent,skill_instruction,agent_instruction):
     if not skill and not agent:

@@ -15,6 +15,7 @@ import queen
 import royal_dialogue
 import royal_evolution
 import royal_bond
+import royal_voice
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -167,7 +168,8 @@ def context(core,prompt,cfg,user_id):
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt)+royal_evolution.context(c,prompt)+royal_bond.context(c,prompt,user_id)
+        cfg=dict(cfg,_royal_voice=cfg.get('_royal_voice') or royal_voice.plan(c,prompt,user_id))
+        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_voice.context(c,prompt,cfg,user_id)
     history=[]
     remaining=24000
     for row in rows:
@@ -326,6 +328,8 @@ def start(core,body):
                 return {"request_id":request_id}
             user_id=c.execute("INSERT INTO messages(role,content) VALUES('user',?)",(prompt.strip(),)).lastrowid
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES('assistant','')").lastrowid
+            cfg['_royal_voice']=royal_voice.plan(c,prompt.strip(),user_id)
+            royal_voice.store(c,user_id,answer_id,cfg['_royal_voice'])
             c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'running')",(request_id,user_id,answer_id))
             c.execute("INSERT INTO composer_requests VALUES(?,?)",(request_id,json.dumps(opts,sort_keys=True)))
         thread=threading.Thread(target=worker,args=(core,request_id,user_id,answer_id,prompt.strip(),cfg),daemon=True)
@@ -341,7 +345,7 @@ def start(core,body):
         raise
 
 def page(c,before=None,limit=40):
-    query="SELECT m.*,j.status,j.error,j.request_id FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id"
+    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id"
     if before is None:
         rows=c.execute(query+" ORDER BY m.id DESC LIMIT ?",(limit,)).fetchall()
     else:
@@ -415,7 +419,7 @@ def sync(core,body):
             rows=page(c)
         else:
             ids=[row[0] for row in changes]
-            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
+            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
         cfg=dict(c.execute("SELECT key,value FROM settings"))
         response.update(reset=reset,messages=rows,configured=bool(cfg.get("api_key")),counts={name:c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] for name in ("messages","memories")})
         return response

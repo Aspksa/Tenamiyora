@@ -1,0 +1,56 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+import server, royal_voice as v, royal_dialogue as rd, personality, chatflow
+
+class VoiceTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p=patch.object(server,"DATA",Path(tmp.name));p.start();self.addCleanup(p.stop)
+        server.init()
+
+    def test_priority_and_modes(self):
+        self.assertEqual(v.classify("лисичка, срочно авария"),"attentive")
+        self.assertEqual(v.classify("лисичка, исправь код"),"work")
+        self.assertEqual(v.classify("пошути, лисичка"),"playful")
+        self.assertEqual(v.classify("напиши роман"),"creative")
+        self.assertEqual(v.classify("почему небо синее"),"intellectual")
+        self.assertEqual(v.classify("доброе утро"),"royal")
+
+    def test_continuation_inherits_mode_and_survives_restart(self):
+        with server.db() as c:
+            user=c.execute("INSERT INTO messages(role,content) VALUES('user','напиши роман')").lastrowid
+            answer=c.execute("INSERT INTO messages(role,content) VALUES('assistant','глава')").lastrowid
+            v.store(c,user,answer,v.plan(c,"напиши роман",user))
+        server.init()
+        with server.db() as c:
+            self.assertEqual(v.plan(c,"Далше",100)["mode"],"creative")
+            self.assertEqual(v.plan(c,"1 2 3",100)["length"],"auto")
+            self.assertEqual(chatflow.page(c)[-1]["dialogue_mode"],"creative")
+
+    def test_preferences_and_correction_do_not_overwrite(self):
+        with server.db() as c:
+            c.execute("UPDATE dialogue_settings SET value='off' WHERE key='humor'")
+            self.assertEqual(v.plan(c,"пошути")["humor"],"off")
+            self.assertEqual(v.plan(c,"слишком длинно")["length"],"short")
+            self.assertEqual(rd.settings(c)["length"],"auto")
+            self.assertIn("Без шуток",v.context(c,"лисичка",{}))
+
+    def test_no_cloud_and_stable_identity(self):
+        with patch.object(server,"cloud",side_effect=AssertionError("unexpected cloud")):
+            for model in ("a","b"):
+                m=chatflow.context(server,"привет",{"model":model},100)
+                self.assertTrue(m[0]["content"].startswith(personality.system_prompt()))
+                self.assertEqual(m[0]["content"].count("Royal Dialogue 10.0"),1)
+                self.assertIn("двадцатью хвостами",m[0]["content"])
+
+    def test_repeated_openings(self):
+        with server.db() as c:
+            for i in range(3):
+                c.execute("INSERT INTO messages(role,content) VALUES('assistant','Хозяин, я готова помочь вам сегодня.')")
+            self.assertTrue(v.speech_evidence(c,None,"royal","привет")["repeated_openings"])
+
+if __name__=="__main__":
+    unittest.main()

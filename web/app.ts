@@ -1,4 +1,4 @@
-type Message = {id:number;role:string;content:string;status?:string;error?:string;request_id?:string};
+type Message = {id:number;role:string;content:string;dialogue_mode?:string;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
 type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
@@ -253,15 +253,21 @@ async function poll(){
     if(!document.hidden)schedulePoll(delay);
   }
 }
+function dialogueMode(value:unknown){
+  return typeof value==='string'&&['royal','playful','intellectual','work','attentive','creative'].includes(value)?value:'royal';
+}
+function messageCrown(){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','message-crown');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.5');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(ns,'path');p.setAttribute('d','m3 7 4 4 5-7 5 7 4-4-2.5 10h-13ZM6 20h12');svg.append(p);return svg;
+}
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
-  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error)return;
+  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode)return;
   messageCache.set(m.id,m);
   let row=messageNodes.get(m.id);
   if(!row){
     row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
     row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
-    row.append(document.createElement('div'),document.createElement('small'));
+    row.append(document.createElement('div'));if(m.role==='assistant')row.append(messageCrown());row.append(document.createElement('small'));
     messageNodes.set(m.id,row);
     const next=[...messages.children].find(child=>Number((child as HTMLElement).dataset.id)>m.id);
     row.dataset.id=String(m.id);messages.insertBefore(row,next||null);
@@ -272,6 +278,7 @@ function renderMessage(m:Message){
   const error=row.lastElementChild!;
   error.textContent=m.error||'';
   row.classList.toggle('generating',m.status==='running');
+  if(m.role==='assistant'){row.dataset.dialogueMode=dialogueMode(m.dialogue_mode);row.dataset.answerStatus=m.status||'done';}
 }
 function syncSend(){
   const send=el<HTMLButtonElement>('send');
