@@ -22,6 +22,21 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(x["series"][1]["total"],0)
             self.assertIsNone(x["timing"][0]["ms"])
 
+    def test_development_counts_distinct_successful_answers(self):
+        with server.db() as c:
+            for i,status in enumerate(("done","error","stopped","running","interrupted")):
+                uid=c.execute("INSERT INTO messages(role,content) VALUES('user','test')").lastrowid
+                aid=c.execute("INSERT INTO messages(role,content,created) VALUES('assistant','reply','2026-12-16 13:15:00')").lastrowid
+                c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,?)",(str(i),uid,aid,status))
+                for code in ("a","b"):
+                    c.execute("INSERT INTO growth_usage VALUES(?,'royal',?,1)",(aid,code))
+            for days in (7,30,90):
+                series=d.metrics(c,days,date(2026,12,16))["development"]
+                self.assertEqual(len(series),days)
+                self.assertEqual(series[-1],{"day":"2026-12-16","total":1})
+                self.assertEqual(sum(r["total"] for r in series),1)
+            self.assertFalse(any(r["total"] for r in d.metrics(c,7,date(2026,12,15))["development"]))
+
     def test_latency_uses_only_completed(self):
         with server.db() as c:
             for i,status,ms in [(1,"done",200),(2,"done",400),(3,"error",900)]:

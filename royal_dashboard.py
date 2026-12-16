@@ -37,8 +37,14 @@ def metrics(c,days=30,today=None):
        CAST(ROUND(AVG(elapsed_ms)) AS INTEGER) ms,COUNT(*) samples FROM personality_reflections
        WHERE created>=? AND created<? AND status='done' GROUP BY day""",args)}
     timing=[latency.get(r["day"],{"day":r["day"],"ms":None,"samples":0}) for r in series]
+    # Multiple rules can affect one answer. Ignore incomplete and stopped jobs.
+    used=dict(c.execute("""SELECT substr(m.created,1,10),COUNT(DISTINCT m.id)
+        FROM growth_usage u JOIN context_messages m ON m.id=u.answer_id
+        WHERE m.role='assistant' AND m.created>=? AND m.created<?
+        GROUP BY substr(m.created,1,10)""",args))
+    development=[{"day":r["day"],"total":used.get(r["day"],0)} for r in series]
     memory=dict(c.execute("SELECT status,COUNT(*) FROM queen_facts GROUP BY status"))
-    return {"days":days,"start":start,"end":today.isoformat(),"series":series,"totals":totals,
+    return {"days":days,"start":start,"end":today.isoformat(),"series":series,"development":development,"totals":totals,
        "moods":moods,"feedback":feedback,"timing":timing,"memory":memory,
        "memory_count":c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
        "message_count":c.execute("SELECT COUNT(*) FROM messages").fetchone()[0],

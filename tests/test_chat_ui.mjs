@@ -95,3 +95,15 @@ test('queen latency labels switch units without losing sub-second readings',()=>
   assert.equal(duration(1000),'1 с');
   assert.equal(duration(2160),'2,16 с');
 });
+
+test('gradient paths split at missing days and preserve isolated measurements',()=>{
+  const svg=[],dots=[];
+  const node=(tag,attrs)=>({tag,attrs,append(){},style:{}});
+  const area=runInNewContext(source.slice(source.indexOf('function qCurve('),source.indexOf('function qRadar('))+';qArea',{qSvg:node,qNode:node});
+  area({append:n=>svg.push(n)},{append:n=>dots.push(n)},[80,40,null,0,null,100,90],'test','gold');
+  const fills=svg.filter(n=>n.attrs?.fill==='url(#test)');
+  assert.equal(fills.length,2);
+  assert.equal(dots.length,5);
+  assert.match(fills[0].attrs.d,/ C/);
+  assert.match(fills[1].attrs.d,/ Z$/);
+});

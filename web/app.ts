@@ -700,14 +700,77 @@ function qDay(day:string){
 function qDuration(ms:number){
   return ms<1000?ms+' мс':(ms/1000).toLocaleString('ru-RU',{maximumFractionDigits:2})+' с';
 }
-function qTrend(root:HTMLElement,rows:any[],timing=false){
+function qCurve(points:number[][]){
+  if(!points.length)return '';
+  let path='M'+points[0].join(' ');
+  for(let i=1;i<points.length;i++){
+    const [x0,y0]=points[i-1],[x1,y1]=points[i],mid=(x0+x1)/2;
+    path+=' C'+mid+' '+y0+' '+mid+' '+y1+' '+x1+' '+y1;
+  }
+  return path;
+}
+function qArea(svg:SVGElement,plot:HTMLElement,values:(number|null)[],id:string,color:string){
+  const defs=qSvg('defs'),gradient=qSvg('linearGradient',{id,x1:0,x2:0,y1:0,y2:1,gradientUnits:'objectBoundingBox'});
+  for(const [offset,opacity] of [[0,.42],[1,.025]])gradient.append(qSvg('stop',{offset,'stop-color':color,'stop-opacity':opacity}));
+  defs.append(gradient);svg.append(defs);
+  let points:number[][]=[];
+  function flush(){
+    if(points.length>1){
+      const line=qCurve(points);
+      svg.append(qSvg('path',{d:line+' L'+points[points.length-1][0]+' 144 L'+points[0][0]+' 144 Z',fill:'url(#'+id+')'}),
+        qSvg('path',{d:line,fill:'none',stroke:color,'stroke-width':2.4,'vector-effect':'non-scaling-stroke'}));
+    }
+    for(const [x,y] of points){
+      if(points.length>1&&values.length>30)continue;
+      const dot=qNode('i','','crown-time-dot');dot.style.left=x/7.2+'%';dot.style.top=y/1.44+'%';dot.style.background=color;plot.append(dot);
+    }
+    points=[];
+  }
+  values.forEach((v,i)=>{if(v===null)flush();else points.push([(i+.5)*720/values.length,v]);});
+  flush();
+}
+function qRadar(root:HTMLElement,scores:Record<string,number>){
+  const section=qSection(root,'Характер Королевы');section.classList.add('queen-radar');
+  const axes=Object.entries(scores);
+  const svg=qSvg('svg',{viewBox:'0 0 390 302',role:'img','aria-label':axes.map(([k,v])=>k+' '+v+' из 100').join(', ')});
+  const xy=(i:number,r:number)=>[195+.93*r*Math.sin(2*Math.PI*i/axes.length),155-.93*r*Math.cos(2*Math.PI*i/axes.length)];
+  const polygon=(values:number[])=>values.map((r,i)=>xy(i,r).join(',')).join(' ');
+  const gradient=qSvg('linearGradient',{id:'trait-light',x1:0,x2:0,y1:0,y2:1});
+  gradient.append(qSvg('stop',{offset:0,'stop-color':'#ffe19b','stop-opacity':.6}),qSvg('stop',{offset:1,'stop-color':'#ed8862','stop-opacity':.18}));
+  const defs=qSvg('defs');defs.append(gradient);svg.append(defs);
+  for(const r of [20,40,60,80,100])svg.append(qSvg('polygon',{points:polygon(axes.map(()=>r)),fill:'none',stroke:r===100?'#826749':'#50404a'}));
+  axes.forEach((_,i)=>{const [x,y]=xy(i,100);svg.append(qSvg('line',{x1:195,y1:155,x2:x,y2:y,stroke:'#554452'}));});
+  svg.append(qSvg('polygon',{points:polygon(axes.map(([,v])=>v)),fill:'url(#trait-light)',stroke:'#f9c67f','stroke-width':2}));
+  axes.forEach(([key,value],i)=>{
+    const [cx,cy]=xy(i,value),[x,y]=xy(i,144);
+    const dot=qSvg('circle',{cx,cy,r:4,fill:'#fff2cd',stroke:'#c88a44'});
+    qTitle(dot,key+' · '+value+'/100');
+    const label=qSvg('text',{x,y:y-3,'text-anchor':'middle',fill:'#e5dce7','font-size':14});
+    label.textContent=key==='Сосредоточенность'?'Фокус':key;
+    const number=qSvg('text',{x,y:y+15,'text-anchor':'middle',fill:'#ffda96','font-size':16,'font-weight':600});
+    number.textContent=String(value);svg.append(dot,label,number);
+  });
+  section.append(svg,qNode('small','Текущее состояние · шкала от 0 до 100'));
+}
+function qDevelopment(root:HTMLElement,rows:any[]){
+  const section=qSection(root,'Развитие личности');section.classList.add('queen-development');
+  const total=rows.reduce((n,r)=>n+r.total,0);
+  section.append(qNode('small','Завершённые ответы с правилами адаптации'));
+  const summary=qNode('div','','growth-total');
+  summary.append(qNode('strong',total.toLocaleString('ru-RU')),qNode('span','за '+rows.length+' дней'));
+  section.append(summary);
+  if(total)qTrend(section,rows,false,true);
+  else section.append(qNode('p','За выбранный период в журнале нет завершённых ответов с правилами адаптации.','queen-blank'));
+  section.append(qNode('small','Один ответ учитывается один раз, даже если применялось несколько правил. Данные из локального журнала.'));
+}
+function qTrend(root:HTMLElement,rows:any[],timing=false,growth=false,bars=false){
   const valid=(r:any)=>timing?r.ms!=null:r.total>0;
-  if(!rows.some(valid)){
+  if(!growth&&!rows.some(valid)){
     root.append(qNode('p',timing?'За этот период нет замеров времени.':'За этот период нет попыток. Выберите более длинный период или начните беседу.','queen-blank'));return;
   }
   const metrics=[['completed','Завершено','done'],['errors','Ошибки','error'],['stopped','Остановлено','stop'],['other','Другое','other']];
   const count=(r:any,k:string)=>k==='other'?Math.max(0,r.total-r.completed-r.errors-r.stopped):r[k];
-  const visible=metrics.filter(([k])=>rows.some(r=>count(r,k)>0));
+  const visible=growth?[]:metrics.filter(([k])=>rows.some(r=>count(r,k)>0));
   const maximum=Math.max(1,...rows.map(r=>timing?r.ms||0:r.total));
   const unit=timing&&maximum>=1000?100:1;
   const step=Math.max(1,Math.ceil(maximum/(4*unit)))*unit,scale=4*step;
@@ -718,14 +781,9 @@ function qTrend(root:HTMLElement,rows:any[],timing=false){
     axis.append(qNode('span',timing?qDuration(step*i):String(step*i)));
     svg.append(qSvg('line',{x1:0,x2:720,y1:y(step*i),y2:y(step*i),class:'queen-gridline'}));
   }
-  if(timing){
-    let points:string[]=[];
-    const flush=()=>{if(points.length>1)svg.append(qSvg('polyline',{points:points.join(' '),class:'queen-timing-line','vector-effect':'non-scaling-stroke'}));points=[];};
-    rows.forEach((r,i)=>{
-      if(!valid(r)){flush();return;}
-      points.push(x(i)+','+y(r.ms));
-      const dot=qNode('i','','crown-time-dot');dot.style.left=x(i)/7.2+'%';dot.style.top=y(r.ms)/1.44+'%';plot.append(dot);
-    });flush();
+  if(!bars){
+    const values=rows.map(r=>timing?(valid(r)?y(r.ms):null):y(r.total));
+    qArea(svg,plot,values,growth?'growth-light':'answers-light',timing?'#95dbcf':growth?'#ffb37b':'#f3ca80');
   }else{
     const bw=Math.min(48,spacing*.7);
     rows.forEach((r,i)=>{
@@ -743,14 +801,14 @@ function qTrend(root:HTMLElement,rows:any[],timing=false){
   }
   const cursor=qNode('i','','crown-marker'),readout=qNode('div','','crown-readout');
   const slider=document.createElement('input');slider.type='range';slider.min='0';slider.max=String(rows.length-1);
-  slider.setAttribute('aria-label',timing?'Время ответа по дням':'Результаты по дням');
+  slider.setAttribute('aria-label',growth?'Ответы с адаптацией по дням':timing?'Время ответа по дням':'Результаты по дням');
   function select(index:number){
     const row=rows[index];
     cursor.style.left=x(index)/7.2+'%';slider.value=String(index);
     readout.replaceChildren(qNode('strong',qDay(row.day)+' · UTC'));
-    const summary=timing?(valid(row)?qDuration(row.ms)+' · ответов '+row.samples:'Нет замеров'):'Всего '+row.total;
+    const summary=growth?'Ответов '+row.total:timing?(valid(row)?qDuration(row.ms)+' · ответов '+row.samples:'Нет замеров'):'Всего '+row.total;
     readout.append(qNode('span',summary));
-    if(!timing)qLegend(readout,visible.map(([k,name,cls])=>({name,cls:'queen-series-'+cls,value:count(row,k)})));
+    if(!timing&&!growth)qLegend(readout,visible.map(([k,name,cls])=>({name,cls:'queen-series-'+cls,value:count(row,k)})));
     slider.setAttribute('aria-valuetext',Array.from(readout.querySelectorAll('strong,span:not(.queen-legend-item)')).map(n=>n.textContent).join(', '));
   }
   slider.oninput=()=>select(Number(slider.value));
@@ -759,10 +817,10 @@ function qTrend(root:HTMLElement,rows:any[],timing=false){
     const rect=slider.getBoundingClientRect();
     select(Math.min(rows.length-1,Math.max(0,Math.floor((e.clientX-rect.left)*rows.length/rect.width))));
   };
-  select(rows.map(valid).lastIndexOf(true));
+  select(growth?rows.length-1:rows.map(valid).lastIndexOf(true));
   plot.append(svg,cursor,slider);chart.append(axis,plot,dates);root.append(chart,readout);
   const details=qNode('details','','queen-chart-details');details.append(qNode('summary','Данные по дням · UTC'));
-  for(const r of rows)qLine(details,r.day,timing?(valid(r)?qDuration(r.ms)+' · ответов '+r.samples:'Нет замеров'):visible.map(([k,name])=>name+' '+count(r,k)).join(' · '));
+  for(const r of rows)qLine(details,r.day,growth?r.total:timing?(valid(r)?qDuration(r.ms)+' · ответов '+r.samples:'Нет замеров'):visible.map(([k,name])=>name+' '+count(r,k)).join(' · '));
   root.append(details);
 }
 function qDonut(root:HTMLElement,rows:any[],label:(r:any)=>string){
@@ -784,8 +842,8 @@ function qSpark(root:HTMLElement,values:number[]){
   const svg=qSvg('svg',{viewBox:'0 0 120 30',class:'queen-spark','aria-hidden':'true'}),max=Math.max(1,...values);
   if(values.length){const points=values.map((v,i)=>(2+i*116/Math.max(1,values.length-1))+','+(28-26*v/max));svg.append(qSvg('polygon',{points:'2,28 '+points.join(' ')+' 118,28',class:'queen-spark-area'}),qSvg('polyline',{points:points.join(' '),class:'queen-spark-line'}));}root.append(svg);
 }
-let queenTiming=false;
-function qDashboard(root:HTMLElement,d:any){
+let queenChart=0;
+function qDashboard(root:HTMLElement,d:any,scores?:Record<string,number>){
   if(!d)return;
   const grid=qNode('div','','queen-vitals queen-wide');
   const times=d.timing.filter((r:any)=>r.ms!==null&&r.samples>0);
@@ -796,19 +854,21 @@ function qDashboard(root:HTMLElement,d:any){
     const card=qNode('div','','queen-vital');const label=qNode('div','','queen-vital-label');label.append(qSymbol(item.icon),qNode('span',item.name));card.append(label,qNode('strong',typeof item.value==='number'?item.value.toLocaleString('ru-RU'):String(item.value)));card.title=['clock','check'].includes(item.icon)?'За выбранный период':'За всё время';grid.append(card);
   }
   root.append(grid);
+  if(scores)qRadar(root,scores);
+  if(d.development)qDevelopment(root,d.development);
   const activity=qSection(root,'Динамика ответов');activity.classList.add('queen-wide','queen-main-chart');
   const switcher=qNode('div','','crown-switch'),body=qNode('div','','crown-graph');
   activity.append(switcher,body);
-  for(const [i,name] of ['Количество','Время'].entries()){
+  for(const [i,name] of ['Количество','Время','По статусам'].entries()){
     const button=qNode('button',name) as HTMLButtonElement;button.type='button';
     button.onclick=()=>{
-      queenTiming=i===1;
+      queenChart=i;
       for(const b of switcher.children)b.setAttribute('aria-pressed',String(b===button));
-      body.replaceChildren();qTrend(body,queenTiming?d.timing:d.series,queenTiming);
+      body.replaceChildren();qTrend(body,i===1?d.timing:d.series,i===1,false,i===2);
     };
     switcher.append(button);
   }
-  (switcher.children[queenTiming?1:0] as HTMLButtonElement).click();
+  (switcher.children[queenChart] as HTMLButtonElement).click();
   activity.append(qNode('small',qDay(d.start)+' — '+qDay(d.end)+' · UTC. Среднее время учитывает только завершённые ответы.'));
   const status=qSection(root,'Результаты ответов');qDonut(status,[{name:'Завершено',tone:'queen-series-done',total:d.totals.completed},{name:'Ошибки',tone:'queen-series-error',total:d.totals.errors},{name:'Остановлено',tone:'queen-series-stop',total:d.totals.stopped},{name:'Другое',tone:'queen-series-other',total:Math.max(0,d.totals.total-d.totals.completed-d.totals.errors-d.totals.stopped)}].filter(r=>r.total>0),r=>r.name);
   const memory=qSection(root,'Память · структура');qDonut(memory,Object.entries(d.memory).map(([name,total])=>({name,total})),r=>queenCategory[r.name]||r.name);if(facts)memory.append(qNode('small','Структурированные сведения, не дубликат счётчика долговременной памяти.'));
@@ -895,7 +955,7 @@ function renderQueen(data:QueenData){
       for(const k of ['Спокойствие','Любопытство','Игривость'])qMeter(highlights,k,data.companion.scores[k]);
       hero.append(highlights);qCompanion(root,data.companion);
     }
-    qDashboard(root,data.dashboard);
+    qDashboard(root,data.dashboard,data.companion?.scores);
     if(data.growth){
       const g=data.growth,sec=qSection(root,'Саморазвитие · Free Only');sec.classList.add('queen-wide','queen-growth');
       const labels:Record<string,string>={waiting:'Ожидание опыта',collecting:'Накопление наблюдений',running:'Анализ',applied:'Улучшение применено',no_free:'Нет подтверждённой бесплатной модели',no_change:'Без изменений',error:'Анализ остановлен',deferred:'Отложено',paused:'Пауза',interrupted:'Прервано',rejected:'Отклонено'};

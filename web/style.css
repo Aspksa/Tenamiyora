@@ -800,3 +800,17 @@ body.chat-focus #messages { --reading-width:min(100%,70ch); }
   #queen-dialog .queen-tabs button{font-size:11.5px}
   #queen-dialog .queen-growth-flow{grid-template-columns:repeat(2,1fr)}
 }
+
+#queen-dialog .queen-radar,#queen-dialog .queen-development{align-self:stretch}
+#queen-dialog .queen-radar{background:radial-gradient(ellipse at center,#352331,#1b1721 71%)}
+.queen-radar svg{display:block;width:100%;max-width:400px;margin:0 auto}
+.queen-radar small{text-align:center}
+.growth-total{display:flex;align-items:baseline;gap:12px;color:var(--quiet);margin:8px 0 16px}
+.growth-total strong{font:normal 30px Georgia,serif;color:#ffcd94}
+.queen-development .crown-plot{height:118px}
+.queen-development .crown-dates .extra-date{display:none}
+.queen-development .queen-chart-details{margin-bottom:10px}
+#queen-dialog .queen-chart-details[open]{max-height:230px;overflow:auto;scrollbar-width:thin}
+@container palace (max-width:380px){
+  #queen-dialog .queen-main-chart .crown-switch button{font-size:12px;padding:5px 6px}
+}
