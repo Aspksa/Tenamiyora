@@ -29,7 +29,6 @@ function draw(count:number){
 async function refresh(){
   current=await api<State>('state');
   el('status').textContent=current.configured?'Cloud.ru':'';
-  el('counts').textContent='Сообщений: '+current.counts.messages+' · Записей: '+current.counts.memories;
   draw(current.counts.messages+current.counts.memories);
   const messages=el('messages');messages.replaceChildren();
   for(const m of current.messages){
@@ -38,8 +37,6 @@ async function refresh(){
     const text=document.createElement('div');text.textContent=m.content;row.append(text);messages.append(row);
   }
   messages.scrollTop=messages.scrollHeight;
-  const notes=el('memories');notes.replaceChildren();
-  for(const m of current.memories){const row=document.createElement('div');row.className='note';row.textContent=m.content;notes.append(row);}
 }
 const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLInputElement>('model');
 async function settings(load:boolean){
@@ -65,7 +62,6 @@ async function start(){
   el<HTMLButtonElement>('load').onclick=()=>void guarded(el('load'),()=>settings(true),'settings-notice');
   el<HTMLButtonElement>('clear-key').onclick=()=>void guarded(el('clear-key'),async()=>{await api('settings',{api_key:''});key.value='';await refresh();notice('Ключ удалён','settings-notice');},'settings-notice');
   el<HTMLFormElement>('settings-form').onsubmit=e=>{e.preventDefault();void guarded((e.submitter as HTMLButtonElement),()=>settings(false),'settings-notice');};
-  el<HTMLFormElement>('memory-form').onsubmit=e=>{e.preventDefault();const input=el<HTMLTextAreaElement>('memory');void guarded(e.submitter as HTMLButtonElement,async()=>{await api('memory',{content:input.value});input.value='';await refresh();});};
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
     if(!el<HTMLInputElement>('allow').checked)throw new Error('Разрешите облачный запрос.');
     notice('Запрос к Cloud.ru…');

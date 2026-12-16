@@ -46,11 +46,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible { outline:2px so
 .consent input { flex:none; margin:3px 0 0; accent-color:var(--gold); }
 #notice,#settings-notice { min-height:1em; color:var(--gold); overflow-wrap:anywhere; font-size:13px; }
 #notice:empty { display:none; }
-#memories { max-height:230px; overflow:auto; scrollbar-color:#66502c transparent; }
-.note { border-bottom:1px solid var(--line); padding:10px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 dialog { width:min(94vw,540px); max-height:90vh; overflow:auto; border:1px solid #66502c; border-radius:18px; padding:24px; background:var(--surface); color:var(--text); }
 dialog::backdrop { background:#000b; }
 h2 { font-size:18px; font-weight:600; color:var(--gold); margin-top:0; }
 .actions { display:flex; gap:8px; flex-wrap:wrap; }
-.visually-hidden { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media(max-width:720px) { main { grid-template-columns:1fr; } header { padding:12px; } .brand { letter-spacing:2px; font-size:16px; } .atlas { border-right:none; border-bottom:1px solid var(--line); } .chat { min-height:65vh; } }
