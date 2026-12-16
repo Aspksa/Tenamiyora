@@ -12,6 +12,7 @@ import sys
 import composer
 import personality
 import queen
+import royal_dialogue
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -164,7 +165,7 @@ def context(core,prompt,cfg,user_id):
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)
+        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt,user_id)
     history=[]
     remaining=24000
     for row in rows:
@@ -266,6 +267,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                 with core.db() as c:
                     personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
                     queen.record(c,request_id,cfg,status,prompt,user_id)
+                    royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:
