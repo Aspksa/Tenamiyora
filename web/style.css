@@ -546,3 +546,14 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 .queen-chart-details{margin-top:8px;font-size:12px;color:#b8aa8e}.queen-chart-details summary{cursor:pointer}
 #queen-content{scrollbar-gutter:stable;align-items:start}
 @media(max-width:500px){.queen-panel-toolbar{align-items:flex-start;flex-wrap:wrap}.queen-live-controls{justify-content:flex-start}.queen-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Royal Crown 8.0 — four main views, progressive disclosure and compact controls. */
+#queen-dialog .queen-tabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 14px}
+#queen-dialog .queen-tabs button{flex-direction:row;gap:7px;padding:9px 5px;border:0;border-bottom:1px solid transparent;border-radius:6px;background:transparent;font-size:12px}
+#queen-dialog .queen-tabs button[aria-pressed=true]{border-bottom-color:#d4af57;background:#17130d}
+#queen-dialog .queen-tabs svg{display:block;width:19px;height:19px}
+.queen-options{position:relative}.queen-options summary{list-style:none;cursor:pointer;padding:5px;border-radius:6px;color:#c9aa65;display:flex}.queen-options summary::-webkit-details-marker{display:none}.queen-options svg{width:20px;height:20px}.queen-options>div{position:absolute;right:0;top:100%;z-index:5;min-width:190px;padding:10px;display:grid;gap:8px;background:#14110d;border:1px solid #46381d;border-radius:9px;box-shadow:0 6px 20px #0008}
+.queen-hero{display:flex;align-items:center;gap:16px;background:linear-gradient(110deg,#161108,#0b0907)}.queen-hero>h3{display:none}.queen-hero-aura{width:min(32%,150px);flex:none}.queen-hero-aura .queen-aura{margin:0}.queen-hero-info{flex:1;min-width:0}.queen-hero-info h3{font-size:clamp(18px,2vw,24px);margin:4px 0}.queen-hero-info p{color:#b8aa8e;font-size:12px}
+.queen-fold{border-bottom:1px solid #302719;padding:4px 10px 8px;min-width:0}.queen-fold>summary{cursor:pointer;color:#ecd7a6;padding:8px 0;font-size:14px}.queen-fold-body{padding:5px 0;display:grid;gap:8px;min-width:0}.queen-fold-body .queen-section{padding:8px}
+.queen-presets,.queen-role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:7px;margin:9px 0}.queen-presets button,.queen-role-card{background:#12100c;border:1px solid #332a1a;border-radius:9px;padding:10px 7px}.queen-presets button[aria-pressed=true],.queen-role-card[aria-pressed=true]{border-color:#b6954c;background:#21190d;color:#ecd7a6}.queen-role-card{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}.queen-role-card svg{width:25px;height:25px;color:#d4af57}.queen-role-card strong{font-size:12px}
+@media(max-width:500px){#queen-dialog .queen-tabs{padding:5px 8px}#queen-dialog .queen-tabs button{flex-direction:column;font-size:10px;gap:3px;padding:6px 2px}.queen-hero{gap:9px}.queen-role-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

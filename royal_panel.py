@@ -7,7 +7,7 @@ import royal_evolution as evolution
 import royal_bond
 import royal_dashboard
 
-TABS={"identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
+TABS={"overview","tools","identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
 
 def save_style(c,body):
     reset=body.get("reset",False)
@@ -29,6 +29,16 @@ def save_style(c,body):
 def read(c,tab,agent="",skill="",days=30):
     royal_dashboard.validate_period(days)
     if tab not in TABS:raise ValueError("Неизвестный раздел")
+    if tab=="overview":
+        data=read(c,"development",agent,skill,days)
+        data["traits"]=dict(queen.TRAITS)
+        return data
+    if tab=="tools":
+        data=read(c,"agents",agent,skill,days)
+        data["agent_data"]={k:data.pop(k) for k in ("roles","selected","usage","role_period")}
+        skills=read(c,"skills",agent,skill,days)
+        data["skill_data"]={k:skills[k] for k in ("roles","selected","usage","role_period")}
+        return data
     state=dict(c.execute("SELECT mood,intensity,turns,successes,errors,stopped FROM queen_state WHERE id=1").fetchone())
     result={"name":personality.NAME,"version":personality.VERSION,"state":state}
     if tab in ("identity","mood","development"):
@@ -37,6 +47,7 @@ def read(c,tab,agent="",skill="",days=30):
     if tab in ("dialogue","settings"):
         result["dialogue"]=rd.snapshot(c)
     if tab=="memory":
+        result["goals"]=read(c,"goals",agent,skill,days)["facts"]
         result["counts"]=dict(c.execute("SELECT status,COUNT(*) FROM queen_facts GROUP BY status"))
         result["graph"]=evolution.memory_map(c)
         result["bond"]=royal_bond.timeline(c)
