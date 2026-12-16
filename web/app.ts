@@ -11,7 +11,7 @@ async function session(){
   await sessionTask;
 }
 async function api<T>(path:string, body?:unknown):Promise<T>{
-  const request=()=>fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(path==='update/install'?300000:path==='composer/upload'?60000:(path==='cloud/connect'||path==='cloud/refresh')?120000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
+  const request=()=>fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'X-Session':token,'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(path==='update/install'?300000:path==='update/check'?180000:path==='composer/upload'?60000:(path==='cloud/connect'||path==='cloud/refresh')?120000:15000),...(body===undefined?{}:{body:JSON.stringify(body)})});
   let response=await request();
   if(response.status===403){await session();response=await request();}
   const data=await response.json();
@@ -857,12 +857,15 @@ async function start(){
   if(current.update_result)el('update-info').textContent=current.update_result;
   checkButton.onclick=()=>void guarded(checkButton,async()=>{
     pendingCommit='';installButton.disabled=true;
+    el('update-info').textContent='Проверка актуальной версии…';
     notice('Проверка GitHub…','update-notice');
+    try{
     const result=await api<{commit:string;message:string;available:boolean;changed:number}>('update/check',{});
     el('update-info').textContent=result.available?'Обновление '+result.commit.slice(0,8)+' · файлов: '+result.changed+' · '+result.message:'Проект актуален · '+result.commit.slice(0,8);
     pendingCommit=result.available?result.commit:'';
     installButton.disabled=!pendingCommit;
     notice('','update-notice');
+    }catch(error){el('update-info').textContent='Не удалось проверить актуальность проекта';throw error;}
   },'update-notice');
   installButton.onclick=async()=>{
     if(!pendingCommit||busy)return;

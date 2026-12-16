@@ -9,6 +9,7 @@ import stat
 import subprocess
 import tempfile
 import urllib.request
+import urllib.error
 import zipfile
 from pathlib import Path, PurePosixPath
 from datetime import datetime, timezone
@@ -20,8 +21,14 @@ TOTAL_LIMIT = 128 * 1024 * 1024
 PROTECTED = {".git", ".venv", "runtime", ".runtime", "node_modules", "__pycache__", "data", "backups", "updates", ".env", "secrets.json"}
 RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM"+str(i) for i in range(1,10)), *("LPT"+str(i) for i in range(1,10))}
 
+class GitHubHTTPError(ValueError):
+    def __init__(self,status,endpoint,detail=""):
+        self.status=status
+        self.endpoint=endpoint
+        super().__init__(f"GitHub HTTP {status} ({endpoint})"+(": "+detail if detail else ""))
+
 def download(url, limit=LIMIT, progress=None):
-    req = urllib.request.Request(url, headers={"User-Agent":"Tenamiyora-Updater/1", "Accept":"application/vnd.github+json"})
+    req = urllib.request.Request(url, headers={"User-Agent":"Tenamiyora-Updater/2", "Accept":"application/vnd.github+json" if url.startswith(REPO) else "application/zip", "Cache-Control":"no-cache"})
     try:
         with urllib.request.urlopen(req, timeout=45) as res:
             if progress is None:
@@ -43,6 +50,14 @@ def download(url, limit=LIMIT, progress=None):
                     chunks.append(chunk)
                     progress("Скачивание",received,total)
                 data=b"".join(chunks)
+    except urllib.error.HTTPError as exc:
+        detail=""
+        try:
+            obj=json.loads(exc.read(4096))
+            detail=" ".join(str(obj.get("message","")).split())[:180]
+        except (ValueError,TypeError,AttributeError,OSError):
+            pass
+        raise GitHubHTTPError(exc.code,url.split("?",1)[0].rsplit("/",1)[-1],detail) from exc
     except OSError as exc:
         raise ValueError("GitHub недоступен: "+str(exc)) from exc
     if len(data)>limit:
@@ -81,18 +96,66 @@ def destination(root, data, name):
 def blob_sha(content):
     return hashlib.sha1(("blob "+str(len(content))+"\0").encode()+content).hexdigest()
 
+def valid_sha(value):
+    return isinstance(value,str) and SHA.fullmatch(value) is not None
+
+def main_commit():
+    # Prefer the branch endpoint; fall back to the commits endpoint on validation/not-found errors.
+    try:
+        branch=api("/branches/main")
+        commit=branch["commit"]
+        if not valid_sha(commit["sha"]) or not valid_sha(commit["commit"]["tree"]["sha"]):
+            raise ValueError("GitHub вернул некорректный коммит ветки")
+        return commit
+    except GitHubHTTPError as exc:
+        if exc.status not in (404,422):
+            raise
+    return api("/commits/main")
+
+def tree_entries(tree_sha):
+    try:
+        tree=api("/git/trees/"+tree_sha+"?recursive=1")
+        if not tree.get("truncated"):
+            return tree["tree"]
+    except GitHubHTTPError as exc:
+        if exc.status not in (404,422):
+            raise
+    # Some GitHub gateways reject recursive requests. Traverse immutable tree hashes instead.
+    pending=[("",tree_sha,0)]
+    result=[]
+    calls=0
+    while pending:
+        prefix,sha,depth=pending.pop()
+        calls+=1
+        if calls>256 or depth>24 or not valid_sha(sha):
+            raise ValueError("Превышен предел обхода дерева GitHub")
+        tree=api("/git/trees/"+sha)
+        if tree.get("truncated"):
+            raise ValueError("Список файлов GitHub неполный")
+        for entry in tree["tree"]:
+            name=entry["path"]
+            if "/" in name:
+                raise ValueError("Некорректный путь дерева GitHub")
+            path=prefix+name
+            safe_path(path)
+            if entry["type"]=="tree":
+                pending.append((path+"/",entry["sha"],depth+1))
+            else:
+                result.append(dict(entry,path=path))
+            if len(result)>10000 or len(pending)>10000:
+                raise ValueError("Слишком много файлов обновления")
+    return result
+
 def remote():
-    commit=api("/commits/main")
+    commit=main_commit()
     sha=commit["sha"]
     tree_sha=commit["commit"]["tree"]["sha"]
-    if not SHA.fullmatch(sha) or not SHA.fullmatch(tree_sha):
+    if not valid_sha(sha) or not valid_sha(tree_sha):
         raise ValueError("GitHub вернул некорректный коммит")
-    tree=api("/git/trees/"+tree_sha+"?recursive=1")
-    if tree.get("truncated"):
-        raise ValueError("Список файлов GitHub неполный")
+    tree=tree_entries(tree_sha)
     entries={}
     names=set()
-    for entry in tree["tree"]:
+    for entry in tree:
         if entry["type"]=="tree":
             continue
         name=entry["path"]

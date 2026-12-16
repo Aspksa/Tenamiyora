@@ -20,6 +20,32 @@ class UpdateTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 updater.safe_path(name)
 
+    def test_branch_endpoint_fallback(self):
+        commit={"sha":"a"*40,"commit":{"tree":{"sha":"b"*40},"message":"test"}}
+        with patch.object(updater,"api",side_effect=[updater.GitHubHTTPError(422,"main"),commit]) as api:
+            self.assertEqual(updater.main_commit(),commit)
+            self.assertEqual([x.args[0] for x in api.call_args_list],["/branches/main","/commits/main"])
+
+    def test_recursive_tree_422_fallback(self):
+        root="b"*40
+        sub="c"*40
+        def api(path):
+            if path=="/git/trees/"+root+"?recursive=1":
+                raise updater.GitHubHTTPError(422,"tree")
+            if path=="/git/trees/"+root:
+                return {"tree":[{"path":"web","type":"tree","sha":sub}],"truncated":False}
+            if path=="/git/trees/"+sub:
+                return {"tree":[{"path":"app.ts","type":"blob","mode":"100644","sha":"d"*40}],"truncated":False}
+            raise AssertionError(path)
+        with patch.object(updater,"api",side_effect=api):
+            self.assertEqual(updater.tree_entries(root)[0]["path"],"web/app.ts")
+
+    def test_rate_limit_is_not_bypassed(self):
+        with patch.object(updater,"api",side_effect=updater.GitHubHTTPError(403,"main")) as api:
+            with self.assertRaises(updater.GitHubHTTPError):
+                updater.main_commit()
+            self.assertEqual(api.call_count,1)
+
     def test_check_files(self):
         (self.root/"server.py").write_bytes(b"old")
         entries={"server.py":updater.blob_sha(b"new")}
