@@ -1,6 +1,6 @@
-type Message = {role:string;content:string};
+type Message = {id:number;role:string;content:string;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
-type State = {update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
+type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
 let token = '';
 let current:State;
@@ -26,23 +26,89 @@ function draw(count:number){
     circle.setAttribute('class','node');g.append(circle);
   }
 }
-async function refresh(){
-  current=await api<State>('state');
-  el('open-cloud').classList.toggle('configured',current.configured);
-  draw(current.counts.messages+current.counts.memories);
-  const messages=el('messages');messages.replaceChildren();
-  for(const m of current.messages){
-    const row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
+const messageCache=new Map<number,Message>();
+const messageNodes=new Map<number,HTMLElement>();
+let oldest=0, loadingOlder=false, moreHistory=true, sending=false, stateBusy=false;
+let pending:{id:string;text:string}|null=null;
+const messages=el('messages');
+function renderMessage(m:Message){
+  messageCache.set(m.id,m);
+  let row=messageNodes.get(m.id);
+  if(!row){
+    row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
     row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
-    const text=document.createElement('div');text.textContent=m.content;row.append(text);messages.append(row);
+    row.append(document.createElement('div'),document.createElement('small'));
+    messageNodes.set(m.id,row);
+    const next=[...messages.children].find(child=>Number((child as HTMLElement).dataset.id)>m.id);
+    row.dataset.id=String(m.id);messages.insertBefore(row,next||null);
   }
-  messages.scrollTop=messages.scrollHeight;
+  const body=row.firstElementChild!;
+  if(body.textContent!==m.content)body.textContent=m.content;
+  const error=row.lastElementChild!;
+  error.textContent=m.error||'';
+  row.classList.toggle('generating',m.status==='running');
+}
+function syncSend(){
+  el<HTMLButtonElement>('send').disabled=sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');
+}
+async function refresh(){
+  if(stateBusy)return;
+  stateBusy=true;
+  try{
+    current=await api<State>('state');
+    el('open-cloud').classList.toggle('configured',current.configured);
+    draw(current.counts.messages+current.counts.memories);
+    const follow=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
+    for(const m of current.messages)renderMessage(m);
+    if(!oldest&&current.messages.length){oldest=current.messages[0].id;moreHistory=current.messages.length>=40;}
+    if(pending&&current.messages.some(m=>m.request_id===pending!.id)){pending=null;document.getElementById('optimistic')?.remove();}
+    syncSend();
+    if(follow)messages.scrollTop=messages.scrollHeight;
+  }finally{stateBusy=false;}
+}
+async function loadOlder(){
+  if(loadingOlder||!moreHistory||!oldest)return;
+  loadingOlder=true;
+  const height=messages.scrollHeight;
+  try{
+    const page=await api<{messages:Message[]}>('history',{before:oldest});
+    for(const m of page.messages)renderMessage(m);
+    if(page.messages.length)oldest=page.messages[0].id;
+    moreHistory=page.messages.length>=40;
+    messages.scrollTop+=messages.scrollHeight-height;
+  }catch(error){notice(error);}finally{loadingOlder=false;}
+}
+async function submitChat(){
+  if(sending||pending||[...messageCache.values()].some(m=>m.status==='running'))return;
+  const input=el<HTMLTextAreaElement>('prompt'),text=input.value.trim();
+  if(!text)return;
+  const id=crypto.randomUUID().replaceAll('-','');
+  pending={id,text};sending=true;syncSend();notice('');
+  const row=document.createElement('div');row.className='msg user';row.id='optimistic';row.textContent=text;messages.append(row);
+  input.value='';messages.scrollTop=messages.scrollHeight;
+  try{
+    await api('chat/start',{request_id:id,content:text,allow_cloud:true});
+    await refresh();
+  }catch(error){
+    // Reconcile an ambiguous transport failure without replaying a paid request.
+    try{await refresh();}catch{}
+    if(pending){pending=null;row.remove();if(!input.value)input.value=text;notice(error);}
+  }finally{sending=false;syncSend();}
 }
 const dialog=el<HTMLDialogElement>('dialog'), key=el<HTMLInputElement>('key'), model=el<HTMLSelectElement>('model');
 let cloudBusy=false;
 let keyTimer:ReturnType<typeof setTimeout>|undefined;
 let loadedModels:string[]=[];
 let savedModel='';
+const embedding=el<HTMLSelectElement>('embedding-model');
+let savedEmbedding='';
+function renderEmbedding(ids:string[],selected:string){
+  embedding.replaceChildren(new Option('Выключена · локальный поиск',''));
+  for(const id of ids.filter(id=>/embed|bge|e5-/i.test(id)&&!/rerank|vl-embedding/i.test(id)))embedding.append(new Option(id,id));
+  if(selected&&![...embedding.options].some(o=>o.value===selected))embedding.append(new Option(selected,selected));
+  embedding.value=selected;
+  embedding.disabled=cloudBusy;
+}
 function renderModels(ids:string[],selected:string){
   loadedModels=ids;
   model.replaceChildren();
@@ -60,8 +126,9 @@ async function loadCloud(newKey?:string){
   cloudBusy=true;key.disabled=true;model.disabled=true;
   notice('Загрузка моделей…','settings-notice');
   try{
-    const result=await api<{models:string[];model:string}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
-    savedModel=result.model;
+    const result=await api<{models:string[];model:string;embedding_model:string}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
+    savedModel=result.model;savedEmbedding=result.embedding_model||'';
+    renderEmbedding(result.models,savedEmbedding);
     if(newKey!==undefined)key.value='';
     key.placeholder='Ключ сохранён · вставьте новый для замены';
     el('open-cloud').classList.add('configured');
@@ -71,7 +138,7 @@ async function loadCloud(newKey?:string){
     notice(error,'settings-notice');
     if(newKey!==undefined)key.focus();
   }finally{
-    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;
+    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;embedding.disabled=!loadedModels.length;
   }
 }
 function scheduleKey(){
@@ -105,6 +172,13 @@ async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target=
 async function start(){
   token=(await api<{token:string}>('session')).token;
   await refresh();
+  const menu=el('toggle-menu');
+  function setMenu(collapsed:boolean){document.body.classList.toggle('menu-collapsed',collapsed);menu.setAttribute('aria-expanded',String(!collapsed));menu.title=collapsed?'Развернуть меню':'Свернуть меню';menu.setAttribute('aria-label',menu.title);}
+  setMenu(localStorage.getItem('tenamiyora-menu')==='1');
+  menu.onclick=()=>{const collapsed=!document.body.classList.contains('menu-collapsed');setMenu(collapsed);localStorage.setItem('tenamiyora-menu',collapsed?'1':'0');};
+  messages.addEventListener('scroll',()=>{if(messages.scrollTop<80)void loadOlder();});
+  let disconnected=false;
+  setInterval(async()=>{if(document.hidden)return;try{await refresh();if(disconnected){notice('');disconnected=false;}}catch{disconnected=true;}},700);
   let pendingCommit='';
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
@@ -127,14 +201,16 @@ async function start(){
     busy=true;installButton.disabled=true;checkButton.disabled=true;
     el<HTMLButtonElement>('send').disabled=true;
     notice('Скачивание и проверка файлов…','update-notice');
+    const bar=el<HTMLProgressElement>('update-progress');bar.hidden=false;bar.removeAttribute('value');
+    const timer=setInterval(async()=>{try{const p=await api<{phase:string;received:number;total:number}>('update/progress',{});if(p.phase)notice(p.phase+(p.total>0?' · '+Math.round(p.received/p.total*100)+'%':''),'update-notice');if(p.total>0)bar.value=Math.min(100,p.received/p.total*100);else bar.removeAttribute('value');}catch{}},350);
     try{
       const result=await api<{message:string}>('update/install',{commit:pendingCommit});
       notice(result.message+' Откроется новое окно браузера.','update-notice');
-      pendingCommit='';
+      pendingCommit='';bar.value=100;
     }catch(error){
       notice(error,'update-notice');
-      busy=false;checkButton.disabled=false;installButton.disabled=!pendingCommit;el<HTMLButtonElement>('send').disabled=false;
-    }
+      busy=false;checkButton.disabled=false;installButton.disabled=!pendingCommit;el<HTMLButtonElement>('send').disabled=false;bar.hidden=true;
+    }finally{clearInterval(timer);}
   };
   el('close').onclick=()=>dialog.close();
   key.addEventListener('input',scheduleKey);
@@ -154,8 +230,15 @@ async function start(){
       notice(error,'settings-notice');
     }finally{cloudBusy=false;model.disabled=!loadedModels.length;key.disabled=false;}
   };
-  el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(busy)return;const input=el<HTMLTextAreaElement>('prompt');void guarded(el('send'),async()=>{
-    await api('chat',{content:input.value,allow_cloud:true});input.value='';notice('');await refresh();
-  });};
+  embedding.onchange=async()=>{
+    if(cloudBusy)return;
+    const selected=embedding.value;
+    cloudBusy=true;embedding.disabled=true;key.disabled=true;model.disabled=true;
+    try{await api('settings',{embedding_model:selected});savedEmbedding=selected;notice(selected?'Семантическая память включена':'Локальный поиск','settings-notice');}
+    catch(error){embedding.value=savedEmbedding;notice(error,'settings-notice');}
+    finally{cloudBusy=false;embedding.disabled=false;key.disabled=false;model.disabled=!loadedModels.length;}
+  };
+  el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(!busy)void submitChat();};
+  el('prompt').addEventListener('keydown',e=>{const event=e as KeyboardEvent;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!busy)void submitChat();}});
 }
 start().catch(e=>notice(e));

@@ -72,3 +72,32 @@ body { padding-left:var(--rail); }
 #cloud-panel select:disabled { opacity:.55; }
 #settings-notice { margin:4px 0; min-height:1.4em; }
 .cloud-hint { color:var(--muted); font-size:12px; line-height:1.5; margin:0; }
+
+/* Premium minimal black/gold layout. */
+:root { --bg:#000; --surface:#0b0b0a; --line:#2c2313; --rail:60px; }
+body { background:#000; }
+body.menu-collapsed { --rail:46px; }
+.side-menu { background:#000; transition:width .2s ease; }
+.menu-collapsed .side-menu .menu-icon:not(#toggle-menu) { display:none; }
+.menu-icon { border-radius:9px; transition:background .18s,color .18s,transform .18s; }
+.menu-icon:hover { transform:translateY(-1px); }
+header { border-bottom-color:#241c10; }
+.atlas { border-right-color:#241c10; justify-content:center; background:radial-gradient(ellipse at center,#171005 0%,#000 65%); }
+#soul { margin:auto; }
+.core { filter:drop-shadow(0 0 22px #ac7c24); }
+main { height:calc(100dvh - 66px); min-height:0; }
+.chat { min-height:0; height:100%; overflow:hidden; padding:24px clamp(14px,3vw,42px); }
+#messages { min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain; }
+.msg.assistant { border:0;background:none;box-shadow:none;padding-left:0; }
+.msg small { color:#b6a177;display:block;font-size:12px; }
+.msg small:empty { display:none; }
+.msg.generating > div:empty::after { content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);animation:pulse 1.3s infinite; }
+@keyframes pulse { 50% { opacity:.25; } }
+#chat-form { display:flex; flex-direction:row; align-items:flex-end; background:#0b0b0a; border:1px solid #392d16; border-radius:20px; padding:10px; }
+#prompt { flex:1; min-width:0; min-height:52px; max-height:180px; border:0; background:transparent; resize:vertical; padding:10px; }
+#send { min-width:0; width:42px;height:42px;padding:10px;border-radius:50%;display:grid;place-items:center; flex:none; }
+#send svg { width:22px;height:22px; }
+#update-progress { width:100%;accent-color:var(--gold); }
+button,dialog { transition:background .18s,border-color .18s; }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition:none!important; } }
+@media(max-width:720px) { :root { --rail:52px; } main { height:auto; } .atlas { min-height:200px; } #soul { max-width:240px; } .chat { height:72dvh; min-height:300px; } }

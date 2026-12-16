@@ -11,6 +11,7 @@ import webbrowser
 import subprocess
 import sys
 import updater
+import chatflow
 from pathlib import Path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,10 @@ API = "https://foundation-models.api.cloud.ru/v1"
 CHAT_LOCK = threading.Lock()
 TOKEN = secrets.token_urlsafe(32)
 UPDATE_LOCK = threading.Lock()
+UPDATE_PROGRESS = {"phase":"", "received":0, "total":0}
+
+def progress(phase,received=0,total=0):
+    UPDATE_PROGRESS.update(phase=phase,received=received,total=total)
 
 @contextmanager
 def db():
@@ -40,8 +45,8 @@ def init():
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY, role TEXT NOT NULL, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS memories(id INTEGER PRIMARY KEY, content TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP);
-        PRAGMA user_version=1;
         """)
+        chatflow.init(c)
 
 def config():
     with db() as c:
@@ -53,6 +58,8 @@ def save_config(body):
         values["api_key"] = str(body["api_key"]).strip()
     if "model" in body:
         values["model"] = str(body["model"]).strip()
+    if "embedding_model" in body:
+        values["embedding_model"] = str(body["embedding_model"]).strip()
     if any(len(v)>4096 for v in values.values()):
         raise ValueError("Настройки слишком длинные")
     with db() as c:
@@ -61,10 +68,10 @@ def save_config(body):
 def state():
     cfg = config()
     with db() as c:
-        messages = [dict(r) for r in c.execute("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 100) ORDER BY id")]
+        messages = chatflow.page(c)
         memories = [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY id DESC LIMIT 100")]
         counts = {t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("messages","memories")}
-    return {"update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
+    return {"embedding_model":cfg.get("embedding_model",""), "update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
 
 def cloud(path, payload=None, key=None):
     if key is None:
@@ -96,10 +103,10 @@ def connect_cloud(body):
     if selected not in models:
         selected = ""
     if replacing:
-        save_config({"api_key":key,"model":selected})
+        save_config({"api_key":key,"model":selected,"embedding_model":cfg.get("embedding_model","") if cfg.get("embedding_model","") in models else ""})
     elif selected != cfg.get("model",""):
         save_config({"model":selected})
-    return {"models":models,"model":selected}
+    return {"models":models,"model":selected,"embedding_model":config().get("embedding_model","")}
 
 def add_memory(body):
     note = str(body.get("content","")).strip()
@@ -156,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host():
             return self.send_json({"error":"Invalid host"},403)
         if self.path=="/api/health":
-            return self.send_json({"app":"Tenamiyora","version":"0.1.0"})
+            return self.send_json({"app":"Tenamiyora","version":"0.2.0"})
         if self.path=="/api/session":
             return self.send_json({"token":TOKEN})
         if self.path=="/api/state":
@@ -193,7 +200,17 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
                 raise ValueError("JSON object required")
-            if self.path=="/api/update/check":
+            if self.path=="/api/chat/start":
+                result=chatflow.start(sys.modules[__name__],body)
+            elif self.path=="/api/history":
+                before=body.get("before")
+                if not isinstance(before,int) or before<1:
+                    raise ValueError("Invalid cursor")
+                with db() as c:
+                    result={"messages":chatflow.page(c,before)}
+            elif self.path=="/api/update/progress":
+                result=dict(UPDATE_PROGRESS)
+            elif self.path=="/api/update/check":
                 result=updater.check(ROOT,DATA)
             elif self.path=="/api/update/install":
                 if not UPDATE_LOCK.acquire(blocking=False):
@@ -202,10 +219,13 @@ class Handler(BaseHTTPRequestHandler):
                     if not CHAT_LOCK.acquire(blocking=False):
                         raise ValueError("Дождитесь окончания ответа модели")
                     try:
-                        self.server.prepared_update=updater.prepare(ROOT,DATA,str(body.get("commit","")))
+                        progress("Проверка версии")
+                        chatflow.backup(sys.modules[__name__])
+                        self.server.prepared_update=updater.prepare(ROOT,DATA,str(body.get("commit","")),progress=progress)
                     finally:
                         CHAT_LOCK.release()
                 except Exception:
+                    progress("Ошибка обновления")
                     UPDATE_LOCK.release()
                     raise
                 try:
@@ -215,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             elif self.path=="/api/cloud/status":
                 cfg=config()
-                result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model","")}
+                result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model",""),"embedding_model":cfg.get("embedding_model","")}
             elif self.path=="/api/cloud/connect":
                 result=connect_cloud(body)
             elif self.path=="/api/settings":
@@ -269,6 +289,21 @@ def main():
         except Exception:
             print("Tenamiyora is already starting or running.")
         return
+    with db() as c:
+        chatflow.recover(c)
+    try:
+        chatflow.backup(sys.modules[__name__])
+    except Exception:
+        logging.exception("SQLite backup failed")
+    def backup_loop():
+        import time
+        while True:
+            time.sleep(3600)
+            try:
+                chatflow.backup(sys.modules[__name__])
+            except Exception:
+                logging.exception("SQLite backup failed")
+    threading.Thread(target=backup_loop,daemon=True).start()
     restart=False
     try:
         with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:

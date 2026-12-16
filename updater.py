@@ -20,11 +20,29 @@ TOTAL_LIMIT = 128 * 1024 * 1024
 PROTECTED = {".git", ".venv", "runtime", ".runtime", "node_modules", "__pycache__", "data", "backups", "updates", ".env", "secrets.json"}
 RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM"+str(i) for i in range(1,10)), *("LPT"+str(i) for i in range(1,10))}
 
-def download(url, limit=LIMIT):
+def download(url, limit=LIMIT, progress=None):
     req = urllib.request.Request(url, headers={"User-Agent":"Tenamiyora-Updater/1", "Accept":"application/vnd.github+json"})
     try:
         with urllib.request.urlopen(req, timeout=45) as res:
-            data = res.read(limit+1)
+            if progress is None:
+                data = res.read(limit+1)
+            else:
+                chunks=[]
+                received=0
+                try:
+                    total=int(res.headers.get("Content-Length",0))
+                except ValueError:
+                    total=0
+                while True:
+                    chunk=res.read(65536)
+                    if not chunk:
+                        break
+                    received+=len(chunk)
+                    if received>limit:
+                        raise ValueError("Превышен допустимый размер загрузки")
+                    chunks.append(chunk)
+                    progress("Скачивание",received,total)
+                data=b"".join(chunks)
     except OSError as exc:
         raise ValueError("GitHub недоступен: "+str(exc)) from exc
     if len(data)>limit:
@@ -104,7 +122,7 @@ def check(root,data):
     changed=differences(root,data,entries)
     return {"commit":sha,"message":message,"available":bool(changed),"changed":len(changed)}
 
-def prepare(root,data,expected):
+def prepare(root,data,expected,progress=None):
     sha,entries,_=remote()
     if sha!=expected:
         raise ValueError("Ветка GitHub изменилась. Проверьте обновления снова.")
@@ -112,7 +130,10 @@ def prepare(root,data,expected):
         raise ValueError("Проект уже актуален")
     stage=Path(tempfile.mkdtemp(prefix="tenamiyora-update-"))
     try:
-        raw=download("https://codeload.github.com/Aspksa/Tenamiyora/zip/"+sha)
+        url="https://codeload.github.com/Aspksa/Tenamiyora/zip/"+sha
+        raw=download(url,progress=progress) if progress else download(url)
+        if progress:
+            progress("Проверка файлов",len(raw),len(raw))
         found=set()
         total=0
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
@@ -136,6 +157,8 @@ def prepare(root,data,expected):
                 found.add(name)
         if found!=entries.keys():
             raise ValueError("В архиве отсутствуют файлы")
+        if progress:
+            progress("Сборка интерфейса")
         for p in stage.rglob("*.py"):
             compile(p.read_bytes(),str(p),"exec")
         node=shutil.which("node")
@@ -143,6 +166,8 @@ def prepare(root,data,expected):
             raise ValueError("Node.js не найден")
         for cmd in ([node,"build.mjs"],[node,"--check","web/app.js"]):
             subprocess.run(cmd,cwd=stage,check=True,timeout=60,capture_output=True)
+        if progress:
+            progress("Готово к перезапуску",1,1)
         return stage,sha,sorted(entries)
     except Exception:
         shutil.rmtree(stage,ignore_errors=True)
