@@ -58,6 +58,27 @@ class VoiceTests(unittest.TestCase):
             self.assertIn("Представься королевой Тэнамийорой",v.context(c,"Кто ты?",{}))
             self.assertNotIn("Представься королевой Тэнамийорой",v.context(c,"Какая у тебя модель?",{}))
 
+    def test_social_acts_without_task_redirection(self):
+        for prompt,act in (("Как дела, лисичка?", "checkin"),("Доброе утро, моя королева!", "greeting"),
+                           ("Лисичка, опять умничаешь?", "banter"),("Спокойной ночи, королева", "farewell"),
+                           ("Давай просто поговорим","casual"),("Молодец, моя королева","compliment")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(v.social_act(prompt),act)
+                with server.db() as c:
+                    self.assertEqual(v.plan(c,prompt)["social_act"],act)
+        self.assertEqual(v.classify("Помоги исправить код"),"work")
+        self.assertEqual(v.classify("Лисичка, срочно авария"),"attentive")
+        self.assertIsNone(v.social_act("Лисичка, исправь код"))
+        with server.db() as c:
+            self.assertIn("не выдумывая реальную деятельность",v.context(c,"Как дела?",{}))
+
+    def test_repeated_question_endings(self):
+        with server.db() as c:
+            for i in range(3):
+                c.execute("INSERT INTO messages(role,content) VALUES('assistant','Хозяин, чем займёмся сегодня?')")
+            self.assertIn("без вопроса",v.context(c,"Как дела?",{}))
+            self.assertIn("Не превращай дружескую реплику",personality.system_prompt())
+
     def test_repeated_openings(self):
         with server.db() as c:
             for i in range(3):

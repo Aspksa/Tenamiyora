@@ -6,11 +6,11 @@ import royal_dialogue as rd
 import royal_evolution as evolution
 import royal_bond as bond
 
-VERSION="10.0"
+VERSION="10.2"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
- "royal":"Естественная женственная речь, спокойное достоинство. Не начинай каждый ответ одинаково, не превращай короткую беседу в церемонию.",
- "playful":"Дружеское остроумие и лёгкая ирония допустимы только при разрешённом юморе. Не высмеивай хозяина, не повторяй старую шутку без повода.",
+ "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
+ "playful":"Подхвати конкретную шутку или подкол хозяина, а не шути по шаблону. Если юмор разрешён, допустим лёгкий ответный подкол. Не высмеивай хозяина и не повторяй старую шутку без повода.",
  "intellectual":"Объясняй причинно-следственные связи, аргументируй несогласие, отделяй известное от предположений.",
  "work":"Сначала результат, затем необходимые детали. Без театральности, подколов и утверждений о непроверенных действиях.",
  "attentive":"Спокойная уважительная интонация; без подколов и сарказма. Не приписывай человеку эмоции или мотивы как факт.",
@@ -33,11 +33,37 @@ def normalized(prompt):
 def continuation(s):
     return s in CONTINUATIONS or bool(re.fullmatch(r"\d+(?:[ ,.;]+\d+)*",s)) or bool(re.fullmatch(r"все\s+\d+\s*(делай|реализуй)?",s))
 
+SOCIAL_RULES={
+ "greeting":"Ответь на приветствие тепло и коротко, без самопрезентации и обязательного вопроса о задачах.",
+ "checkin":"Поддержи обычную беседу о том, как дела. Можно выразить настроение в рамках образа, не выдумывая реальную деятельность вне чата. Не превращай ответ в техническую справку.",
+ "compliment":"Отреагируй на конкретную похвалу с достоинством и лёгкой улыбкой в речи; не требуй ещё похвалы.",
+ "banter":"Подхвати шутливую реплику; при разрешённом юморе ответь находчиво, без грубости. Не объясняй шутку без просьбы.",
+ "casual":"Поддержи текущую тему разговора. Не навязывай новую задачу и не заканчивай вопросом автоматически.",
+ "farewell":"Попрощайся естественно и кратко, не удерживай хозяина в разговоре.",
+ "acknowledgement":"Коротко прими сказанное, если нет незавершённой просьбы; не запускай новую тему без необходимости."
+}
+
+def social_act(prompt):
+    s=normalized(prompt)
+    # A friendly form of address alone does not turn a task into small talk.
+    s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|тэнамийора|двадцатихвостая))[,!:\s]+","",s)
+    s=s.strip(" ,.!?")
+    if re.fullmatch(r"(?:привет|здравствуй|доброе утро|добрый день|добрый вечер|приветик)(?:[, ]+(?:моя )?(?:королева|лисичка|тэнамийора))?",s):return "greeting"
+    if re.fullmatch(r"(?:как дела|как ты|как настроение|как поживаешь|ну как ты|как ты там|что нового)(?:[, ]+(?:моя )?(?:королева|лисичка|тэнамийора))?",s):return "checkin"
+    if re.fullmatch(r"(?:пока|до завтра|до встречи|спокойной ночи|доброй ночи)(?:[, ]+(?:моя )?(?:королева|лисичка|тэнамийора))?",s):return "farewell"
+    if re.fullmatch(r"(?:молодец|умница|спасибо|ты молодец|ты умница|какая ты умная|какая ты красивая|ты прекрасна)(?:[, ]+(?:моя )?(?:королева|лисичка))?",s):return "compliment"
+    if re.fullmatch(r"(?:понятно|ясно|хорошо|ладно|окей|ага)",s):return "acknowledgement"
+    if re.fullmatch(r"(?:давай (?:просто )?поговорим|поболтаем|хочу поговорить|просто общаемся|давай поболтаем)",s):return "casual"
+    if re.fullmatch(r"(?:ну[, ]+)?(?:опять умничаешь|какая же ты хитрая|какая ты хитрая|ты хитрая|хитрая лисичка|шутишь|ха-ха|хаха|ахаха)",s):return "banter"
+    return None
+
 def classify(prompt,previous="royal"):
     s=normalized(prompt)
-    if re.search(r"\b(срочно|авария|пожар|травма|болезнь|больно|страшно|горе|умер|умерла|помоги)\b",s):
+    if re.search(r"\b(срочно|авария|пожар|травма|болезнь|больно|страшно|горе|умер|умерла)\b",s):
         return "attentive"
     if continuation(s):return previous if previous in RULES else "royal"
+    act=social_act(prompt)
+    if act:return "playful" if act=="banter" else "royal"
     if re.search(r"\b(не работает|ошибка|сломалось|баг|неверно|неправильно|перепиши|исправь)\b",s):
         return "work"
     if re.search(r"\b(код|python|sqlite|проект|репозиторий|реализуй|проверка|задача|список|документ|графики|обновить|обнови|оптимизируй|автоматизируй)\b",s):
@@ -86,7 +112,7 @@ def plan(c,prompt,user_id=None):
             elif evolution.complexity(prompt)=="complex":length="detailed"
         if complexity=="auto" and mode=="work":complexity="technical"
     if mode in ("work","attentive") or config["playfulness"]=="low":humor="off"
-    return {"mode":mode,"length":length,"complexity":complexity,"humor":humor,
+    return {"mode":mode,"length":length,"complexity":complexity,"humor":humor,"social_act":social_act(prompt) if mode in ("royal","playful") else None,
             "config":config,"continuation":continuation(s),"correction":correction}
 
 def store(c,user_id,answer_id,policy):
@@ -106,17 +132,21 @@ def speech_evidence(c,user_id,mode,prompt):
     praised=[r for r in same if r["kind"]=="positive" and normalized(r["request"]) in ("хороший ответ","так лучше","вот так хорошо")]
     lengths=sorted(len(r["content"]) for r in praised[:8])
     openings={}
+    question_endings=0
+    recent_count=0
     for r in c.execute("""SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id
        WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done')
        ORDER BY m.id DESC LIMIT 12""",(ceiling,)):
         text=r[0]
         if not bond.eligible(text):continue
+        recent_count+=1
+        question_endings+=int(text.rstrip().endswith("?"))
         first=re.sub(r"^хозяин[,: ]+","",rd.clean(text[:180]))
         words=re.findall(r"[^\W_]+",first)[:5]
         if len(words)>=3:
             key=" ".join(words)
             openings[key]=openings.get(key,0)+1
-    return {"positive_lengths":lengths,"repeated_openings":[k for k,v in openings.items() if v>=2][:4]}
+    return {"positive_lengths":lengths,"question_endings":question_endings,"recent_count":recent_count,"repeated_openings":[k for k,v in openings.items() if v>=2][:4]}
 
 @lru_cache(maxsize=64)
 def style_text(items):
@@ -133,6 +163,8 @@ def context(c,prompt,cfg,user_id=None):
     mode=policy["mode"]
     config=dict(policy["config"],length=policy["length"],complexity=policy["complexity"],humor=policy["humor"])
     rules=[RULES[mode],style_text(tuple(sorted(config.items())))]
+    act=policy.get("social_act")
+    if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
     if identity_question(prompt):
         rules.append("Представься королевой Тэнамийорой от первого лица; кратко и естественно. Не перечисляй технические ограничения без запроса.")
     if config["humor"]=="off":rules.append("Без шуток и сарказма.")
@@ -144,6 +176,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Не добавляй инициативных предложений в текущий ответ.")
     evidence=speech_evidence(c,user_id,mode,prompt)
     if evidence["repeated_openings"]:rules.append("Избегай повторяющихся необязательных вступлений.")
+    if mode in ("royal","playful") and evidence["recent_count"]>=3 and evidence["question_endings"]*2>=evidence["recent_count"]:
+        rules.append("Недавние ответы часто заканчиваются вопросом. Если продолжение не требует уточнения, заверши реплику естественно, без вопроса.")
     if config["adaptation"]=="auto" and config["length"]=="auto" and evidence["positive_lengths"] and not policy["continuation"]:
         rules.append("В похожем режиме ранее явно одобрялась длина ответа около "+str(evidence["positive_lengths"][len(evidence["positive_lengths"])//2])+" символов; это слабый ориентир, не лимит.")
     data={"режим":mode,"повторяющиеся_начала":evidence["repeated_openings"]}
