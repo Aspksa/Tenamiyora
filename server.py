@@ -196,10 +196,14 @@ def chat(body):
         except (KeyError,IndexError,TypeError,ValueError):
             raise ValueError("Модель вернула пустой или неподдерживаемый ответ") from None
         with db() as c:
-            c.execute("INSERT INTO messages(role,content) VALUES(?,?)",("user",prompt))
+            user_id=c.execute("INSERT INTO messages(role,content) VALUES(?,?)",("user",prompt)).lastrowid
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES(?,?)",("assistant",content)).lastrowid
-            personality.record(c,"legacy-"+str(answer_id),cfg,"done",content,(time.monotonic()-started)*1000)
-            queen.record(c,"legacy-"+str(answer_id),cfg,"done",prompt,answer_id-1)
+        try:
+            with db() as c:
+                personality.record(c,"legacy-"+str(answer_id),cfg,"done",content,(time.monotonic()-started)*1000)
+                queen.record(c,"legacy-"+str(answer_id),cfg,"done",prompt,user_id)
+        except Exception:
+            logging.exception("Unable to record personality experience")
     return {"content":content}
 
 class Handler(BaseHTTPRequestHandler):

@@ -262,8 +262,12 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             with core.db() as c:
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
-                personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
-                queen.record(c,request_id,cfg,status,prompt,user_id)
+            try:
+                with core.db() as c:
+                    personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
+                    queen.record(c,request_id,cfg,status,prompt,user_id)
+            except Exception:
+                core.logging.exception("Unable to record personality experience")
         except Exception:
             core.logging.exception("Unable to persist final chat status")
             # A later sync repairs an orphaned running job after the lock is released.
