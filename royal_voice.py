@@ -8,8 +8,9 @@ import royal_bond as bond
 import royal_growth as growth
 import royal_intelligence as intelligence
 import royal_scene
+import royal_soul
 
-VERSION="15.1"
+VERSION="16.0"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -349,4 +350,4 @@ def context(c,prompt,cfg,user_id=None):
         ceiling=user_id if user_id is not None else 9223372036854775807
         recent=[rd.clean(r[0]) for r in c.execute("SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done') ORDER BY m.id DESC LIMIT 8",(ceiling,))]
         data["совместные_шутки"]=[r[0] for r in c.execute("SELECT content FROM dialogue_jokes ORDER BY id DESC LIMIT 12") if bond.eligible(r[0]) and not any(rd.clean(r[0]) in text for text in recent)][:3]
-    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)
+    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)+royal_soul.context(c,prompt,policy,scene_action(prompt,cfg))

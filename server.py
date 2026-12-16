@@ -26,6 +26,7 @@ import royal_voice
 import royal_growth
 import royal_initiative
 import royal_intelligence
+import royal_soul
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -72,6 +73,7 @@ def init():
         royal_growth.init(c)
         royal_initiative.init(c)
         royal_intelligence.init(c)
+        royal_soul.init(c)
 
 def config():
     with db() as c:
@@ -227,6 +229,7 @@ def chat(body):
                 royal_evolution.record(c,"legacy-"+str(answer_id),prompt,content,user_id,answer_id,"done",cfg)
                 royal_bond.record(c,prompt,user_id,answer_id,"done")
                 royal_voice.record_quality(c,prompt,content,answer_id,"done",cfg,repaired)
+                royal_soul.record(c,prompt,content,user_id,answer_id,"done",cfg["_royal_voice"],royal_voice.scene_action(prompt,cfg),repaired)
         except Exception:
             logging.exception("Unable to record personality experience")
     return {"content":content}

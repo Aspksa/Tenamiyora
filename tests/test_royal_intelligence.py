@@ -16,7 +16,7 @@ class IntelligenceTests(unittest.TestCase):
 
     def test_exact_grading(self):
         raw=json.dumps({k:a for k,_,a in i.TASKS})
-        self.assertEqual(sum(i.grade(raw).values()),6)
+        self.assertEqual(sum(i.grade(raw).values()),len(i.TASKS))
         with self.assertRaises(ValueError):i.grade('{"arithmetic":"500"}')
 
     def test_grounded_cases_and_daily(self):
@@ -43,7 +43,7 @@ class IntelligenceTests(unittest.TestCase):
             self.assertFalse(i.run_once(server))
             self.assertEqual(cloud.call_count,1)
             self.assertEqual(cloud.call_args.args[1]["model"],"free/model")
-        with server.db() as c:self.assertEqual(i.snapshot(c)["checks"][-1]["score"],6)
+        with server.db() as c:self.assertEqual(i.snapshot(c)["checks"][-1]["score"],len(i.TASKS))
 
     def test_adapted_then_baseline(self):
         with server.db() as c:

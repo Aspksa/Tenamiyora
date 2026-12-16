@@ -16,6 +16,7 @@ import royal_dialogue
 import royal_evolution
 import royal_bond
 import royal_voice
+import royal_soul
 import royal_initiative
 
 CANCEL=threading.Event()
@@ -279,6 +280,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
                 royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
+                royal_soul.record(c,prompt,text,user_id,answer_id,status,cfg["_royal_voice"],royal_voice.scene_action(prompt,cfg),repaired)
             try:
                 with core.db() as c:
                     personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
@@ -293,7 +295,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             # A later sync repairs an orphaned running job after the lock is released.
         finally:
             try:
-                if status=="done":
+                if status=="done" and royal_soul.domain(prompt,cfg["_royal_voice"],royal_voice.scene_action(prompt,cfg)) not in ("fiction","creative"):
                     with core.db() as c:
                         remember(c,prompt)
                     living_memory.analyze(core,sys.modules[__name__],request_id,user_id,prompt,cfg)

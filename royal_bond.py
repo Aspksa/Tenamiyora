@@ -43,7 +43,7 @@ def terms(text):
 def eligible(text):
     return bool(text.strip()) and not re.search(r"(?i)(api.?key|password|парол[ьяь]|токен|секрет|bearer\s|sk-[a-z0-9_-]{12,}|private.?key|-----BEGIN|[A-Za-z0-9_-]{40,})",text)
 
-def search(c,query,before=None,limit=12,role=None):
+def search(c,query,before=None,limit=12,role=None,real_only=False):
     if not isinstance(query,str) or len(query)>500:raise ValueError("Поиск: до 500 символов")
     if type(limit) is not int or not 1<=limit<=30:raise ValueError("Недопустимый лимит")
     if before is not None and (type(before) is not int or before<1):raise ValueError("Недопустимый курсор")
@@ -54,8 +54,9 @@ def search(c,query,before=None,limit=12,role=None):
     role_sql=" AND m.role=?" if role else ""
     role_args=[role] if role else []
     where="m.id<? AND (j.status IS NULL OR j.status='done')"+role_sql
-    cols="m.id,m.role,m.content,m.created,COALESCE(e.kind,'') kind"
-    joins=" LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN bond_episodes e ON e.source_id=m.id"
+    if real_only:where+=" AND COALESCE(sa.domain,su.domain,'unclassified') NOT IN ('fiction','creative')"
+    cols="m.id,m.role,m.content,m.created,COALESCE(e.kind,'') kind,COALESCE(sa.domain,su.domain,'unclassified') domain"
+    joins=" LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN bond_episodes e ON e.source_id=m.id LEFT JOIN soul_turns sa ON sa.answer_id=m.id LEFT JOIN soul_turns su ON su.source_id=m.id"
     try:
         expr=" OR ".join('"'+x+'"' for x in tokens)
         rows=c.execute("SELECT "+cols+" FROM bond_fts JOIN messages m ON m.id=bond_fts.rowid"+joins+
@@ -78,7 +79,7 @@ def search(c,query,before=None,limit=12,role=None):
         positions=[lowered.find(w) for w in tokens if lowered.find(w)>=0]
         start=max(0,min(positions)-100) if positions else 0
         excerpt=("…" if start else "")+text[start:start+420]+("…" if len(text)>start+420 else "")
-        ranked.append((hits+(.4 if row["kind"] else 0),row["id"],{"id":row["id"],"role":row["role"],"text":excerpt,"created":row["created"],"kind":row["kind"]}))
+        ranked.append((hits+(.4 if row["kind"] else 0),row["id"],{"id":row["id"],"role":row["role"],"text":excerpt,"created":row["created"],"kind":row["kind"],"domain":row["domain"]}))
     return [r[2] for r in sorted(ranked,key=lambda r:(-r[0],-r[1]))[:limit]]
 
 def record(c,prompt,user_id,answer_id,status):
@@ -118,7 +119,7 @@ def context(c,prompt,user_id=None,mode=None,data_only=False):
     it=evolution.intent(prompt)
     explicit_recall=bool(re.search(r"(?i)\b(вспомни|помнишь|обсуждали|раньше|прошлый раз)\b",prompt))
     if (explicit_recall or (mode not in ("playful","royal","attentive") and it not in ("greeting","playful","compliment","selection","continuation"))) and terms(prompt):
-        data["связанные_реплики"]=search(c,prompt[:500],before=max(1,user_id-40) if user_id else None,limit=4)
+        data["связанные_реплики"]=search(c,prompt[:500],before=max(1,user_id-40) if user_id else None,limit=4,real_only=mode in ("work","intellectual"))
     if it in ("continuation","selection") and user_id:
         last=c.execute("""SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id
           WHERE m.id<? AND m.role='assistant' AND (j.status IS NULL OR j.status='done') ORDER BY m.id DESC LIMIT 1""",(user_id,)).fetchone()

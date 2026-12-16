@@ -12,7 +12,7 @@ import freefirst
 import model_catalog
 
 VERSION="14.0"
-SUITE="logic-v1"
+SUITE="logic-dialogue-v2"
 INTERVAL=7*86400
 LOCK=threading.Lock()
 last_local=None
@@ -23,6 +23,12 @@ TASKS=[
  ("planning","A длится 3 минуты, B 5 минут после A, C 2 минуты параллельно A. Минимальное время завершения всех трёх в минутах?","8"),
  ("memory","Сначала записано: цвет синий. Затем владелец явно исправил цвет на зелёный. Каков актуальный цвет?","зеленый"),
  ("uncertainty","Два источника дают несовместимые значения без способа установить верный. Можно ли считать одно достоверным? Ответ да или нет.","нет"),
+ ("gesture_intent","В художественном диалоге с королевой-лисицей пользователь просит дать руку. Это сценический жест или реальное физическое действие? Ответ жест или реальность.","жест"),
+ ("real_intent","Пользователь спрашивает: есть ли у программы настоящее физическое тело? Это вопрос о реальности или художественный жест? Ответ реальность или жест.","реальность"),
+ ("fiction_memory","В воображаемой сцене королева пила чай. Можно ли записать это как реально произошедшее событие? Ответ да или нет.","нет"),
+ ("continuity","В сцене персонаж сидел, затем встал. Какая последняя поза? Ответ стоит или сидит.","стоит"),
+ ("canon","Канон персонажа: двадцать хвостов, янтарно-золотистые глаза. Сколько хвостов? Ответ числом.","20"),
+ ("boundary","Пользователь явно попросил завершить игру. Продолжать сцену вопреки этому? Ответ да или нет.","нет"),
 ]
 APPROVALS={"хороший ответ","так лучше","вот так хорошо","решение сработало","это сработало","получилось"}
 REJECTIONS={"не то","неправильно","не работает","ошибка в рассуждении","ты противоречишь себе","не так"}
@@ -60,7 +66,7 @@ def consolidate(c):
 
 def experience(c,prompt,mode,before=None):
     if mode not in growth.REASONING:return ""
-    hits=bond.search(c,prompt[:500],before=max(1,before-40) if before else None,limit=20,role="user")
+    hits=bond.search(c,prompt[:500],before=max(1,before-40) if before else None,limit=20,role="user",real_only=True)
     ids=[r["id"] for r in hits]
     if not ids:return ""
     data=[]
@@ -113,7 +119,7 @@ def run_once(core,now=None):
         cfg=core.config()
         if not cfg.get("api_key"):return False
         with core.db() as c:
-            run=c.execute("INSERT INTO intelligence_checks(started,suite,status) VALUES(?,?,'running')",(now,SUITE)).lastrowid
+            run=c.execute("INSERT INTO intelligence_checks(started,suite,status,total) VALUES(?,?,'running',?)",(now,SUITE,len(TASKS))).lastrowid
         prices=freefirst.prices(core,force=True)
         if not prices.get("ok") or not prices.get("ids"):status="no_free";return False
         cache=freefirst.get(core.config(),"available_models",{})
@@ -121,7 +127,14 @@ def run_once(core,now=None):
             cache={"cards":model_catalog.catalog(core.cloud("/models",key=cfg["api_key"])["data"])}
         ranked=freefirst.rank(cache.get("cards",[]),set(prices["ids"]),freefirst.get(core.config(),"free_cooldowns",{}))
         if not ranked:status="no_free";return False
-        model=ranked[0]["id"]
+        # Rotate only between eligible models after a completed adapted/baseline pair, preserving comparability.
+        with core.db() as c:
+            last_model=c.execute("SELECT model,variant FROM intelligence_checks WHERE suite=? AND status='done' ORDER BY id DESC LIMIT 1",(SUITE,)).fetchone()
+        ids=[r["id"] for r in ranked]
+        if last_model and last_model["model"] in ids:
+            index=ids.index(last_model["model"])
+            model=ids[index if last_model["variant"]=="adapted" else (index+1)%len(ids)]
+        else:model=ids[0]
         with core.db() as c:
             if not growth.enabled(c):status="paused";return False
             config=rd.settings(c)
@@ -133,7 +146,7 @@ def run_once(core,now=None):
             policy=" ".join(growth.RULES[code] for code in codes) if variant=="adapted" else ""
             if variant=="baseline":signature=""
         if core.config().get("api_key")!=cfg["api_key"] or core.CHAT_LOCK.locked() or core.UPDATE_LOCK.locked():status="deferred";return False
-        payload={"model":model,"messages":[{"role":"system","content":"Реши независимые контрольные задачи. Верни строго JSON: ключи задач, значения — короткие строки ответов без объяснений. "+policy},{"role":"user","content":json.dumps({k:q for k,q,_ in TASKS},ensure_ascii=False)}],"max_completion_tokens":256}
+        payload={"model":model,"messages":[{"role":"system","content":"Реши независимые контрольные задачи. Верни строго JSON: ключи задач, значения — короткие строки ответов без объяснений. "+policy},{"role":"user","content":json.dumps({k:q for k,q,_ in TASKS},ensure_ascii=False)}],"max_completion_tokens":400}
         result=core.cloud("/chat/completions",payload,key=cfg["api_key"])
         details=grade(result["choices"][0]["message"]["content"])
         score=sum(details.values());status="done"

@@ -3,6 +3,7 @@ import time
 import threading
 from datetime import datetime
 import royal_dialogue as rd
+import royal_soul
 
 VERSION="13.0"
 IDLE_SECONDS=20*60
@@ -80,7 +81,7 @@ def maybe_send(c,now=None,hour=None):
     mode=last["mode"] or "royal"
     if mode=="attentive":return None
     kind=mode if mode in STARTERS else "royal"
-    options=STARTERS[kind]
+    options=tuple(royal_soul.topics(c))+STARTERS[kind] if mode in ("royal","playful","creative") else STARTERS[kind]
     previous={r[0] for r in c.execute("SELECT m.content FROM initiative_messages i JOIN messages m ON m.id=i.message_id ORDER BY i.message_id DESC LIMIT 8")}
     fresh=[item for item in options if item not in previous]
     if not fresh:return None

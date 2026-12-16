@@ -561,7 +561,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;voice_quality?:any;initiative?:any;intelligence?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -770,6 +770,15 @@ function renderQueen(data:QueenData){
         for(const r of d.checks||[])qLine(body,new Date(r.started*1000).toLocaleDateString('ru-RU'),r.model+' · '+(r.variant==='adapted'?'адаптация':'база')+' · '+(r.status==='done'?r.score+'/'+r.total:r.status));
         body.append(qNode('small','Синтетические задания проверяют конкретную бесплатную модель, не измеряют IQ и не доказывают рост личности. Одобрение решений — обратная связь пользователя.'));
       });
+    }
+    if(data.soul){
+      const d=data.soul,sec=qSection(root,'Royal Soul · Характер и сцена');sec.classList.add('queen-wide');
+      const labels:Record<string,string>={joy:'Радость',playful:'Игривость',composed:'Достоинство',calm:'Спокойствие',thoughtful:'Задумчивость',curious:'Любопытство',serious:'Серьёзность',attentive:'Внимательность',fiction:'Художественная сцена',creative:'Творчество',work:'Работа',dialogue:'Беседа'};
+      qLine(sec,'Состояние персонажа',labels[d.scene.mood]||d.scene.mood);qLine(sec,'Воображаемая сцена',d.scene.active?(d.scene.pose||'Продолжается'):'Не активна');
+      if(d.scene.active&&d.scene.gesture)qLine(sec,'Последний жест',d.scene.gesture);
+      for(const [key,value] of Object.entries(d.domains||{}))qLine(sec,labels[key]||key,value);
+      if(d.daily.length){const chart=qSection(sec,'Динамика наблюдений');qSpark(chart,d.daily.map((r:any)=>r.total));qLine(chart,'Подтверждённые жесты',d.daily.reduce((n:number,r:any)=>n+r.gestures,0));qSpark(chart,d.daily.map((r:any)=>r.gestures));}
+      qFold(sec,'История реакций и канон',body=>{for(const r of d.moods||[])qLine(body,labels[r.name]||r.name,r.total);qLine(body,'Отпечаток канона',d.identity);body.append(qNode('small','Состояния художественного персонажа и счётчики наблюдений; не измерение сознания.'));});
     }
     qFold(root,'Характер и ядро',body=>{for(const [k,v] of Object.entries(data.traits||{}))qMeter(body,queenTraits[k]||k,v);body.append(qNode('small','Заданные параметры образа, не психологические измерения.'));});
     qFold(root,'Подробности развития',body=>qEvolution(body,data.analytics));
