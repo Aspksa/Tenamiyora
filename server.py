@@ -24,6 +24,7 @@ import royal_evolution
 import royal_bond
 import royal_voice
 import royal_growth
+import royal_initiative
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -68,6 +69,7 @@ def init():
         royal_bond.init(c)
         royal_voice.init(c)
         royal_growth.init(c)
+        royal_initiative.init(c)
 
 def config():
     with db() as c:
@@ -328,6 +330,12 @@ class Handler(BaseHTTPRequestHandler):
                 opts=composer.options(body)
                 with db() as c:
                     result=royal_panel.response(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30),body.get("known",""))
+            elif self.path=="/api/personality/initiative":
+                value=body.get("enabled")
+                if type(value) is not bool:raise ValueError("Недопустимый режим инициативы")
+                with db() as c:
+                    royal_initiative.change(c,value)
+                    result=royal_initiative.snapshot(c)
             elif self.path=="/api/personality/growth":
                 with db() as c:
                     royal_growth.set_enabled(c,body.get("enabled"))

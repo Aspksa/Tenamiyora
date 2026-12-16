@@ -16,6 +16,7 @@ import royal_dialogue
 import royal_evolution
 import royal_bond
 import royal_voice
+import royal_initiative
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -314,6 +315,21 @@ def start(core,body):
     try:
         if core.UPDATE_LOCK.locked():
             raise ValueError("Выполняется обновление")
+        local=royal_initiative.command(prompt) if not opts["attachments"] else None
+        if local is not None:
+            with core.db() as c:
+                existing=c.execute("SELECT j.request_id,m.content,o.options FROM chat_jobs j JOIN messages m ON m.id=j.user_id LEFT JOIN composer_requests o ON o.request_id=j.request_id WHERE j.request_id=?",(request_id,)).fetchone()
+                if existing:
+                    if existing["content"]!=prompt.strip() or (json.loads(existing["options"]) if existing["options"] else composer.options({}))!=opts:
+                        raise ValueError("Request ID already used for another message")
+                else:
+                    uid=c.execute("INSERT INTO messages(role,content) VALUES('user',?)",(prompt.strip(),)).lastrowid
+                    answer=royal_initiative.change(c,local)
+                    aid=c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(answer,)).lastrowid
+                    c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'done')",(request_id,uid,aid))
+                    c.execute("INSERT INTO composer_requests VALUES(?,?)",(request_id,json.dumps(opts,sort_keys=True)))
+            core.CHAT_LOCK.release()
+            return {"request_id":request_id}
         cfg=freefirst.route(core,core.config())
         if not cfg.get("api_key") or not cfg.get("model"):
             raise ValueError("Выберите модель и подключите Cloud.ru")
@@ -346,7 +362,7 @@ def start(core,body):
         raise
 
 def page(c,before=None,limit=40):
-    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id"
+    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id"
     if before is None:
         rows=c.execute(query+" ORDER BY m.id DESC LIMIT ?",(limit,)).fetchall()
     else:
@@ -399,6 +415,7 @@ def sync(core,body):
     request_id=body.get("request_id","")
     if not isinstance(request_id,str) or len(request_id)>80:
         raise ValueError("Invalid request ID")
+    royal_initiative.tick(core,body.get("present") is True and not request_id)
     # Only attempt a write for an actually orphaned job.
     if not core.CHAT_LOCK.locked():
         with core.db() as c:
@@ -420,7 +437,7 @@ def sync(core,body):
             rows=page(c)
         else:
             ids=[row[0] for row in changes]
-            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
+            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
         cfg=dict(c.execute("SELECT key,value FROM settings"))
         response.update(reset=reset,messages=rows,configured=bool(cfg.get("api_key")),counts={name:c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] for name in ("messages","memories")})
         return response

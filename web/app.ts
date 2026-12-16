@@ -1,4 +1,4 @@
-type Message = {id:number;role:string;content:string;dialogue_mode?:string;status?:string;error?:string;request_id?:string};
+type Message = {id:number;role:string;content:string;dialogue_mode?:string;initiative?:number;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
 type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
@@ -261,7 +261,7 @@ function messageCrown(){
 }
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
-  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode)return;
+  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative)return;
   messageCache.set(m.id,m);
   let row=messageNodes.get(m.id);
   if(!row){
@@ -276,7 +276,8 @@ function renderMessage(m:Message){
   if(m.role==='assistant'&&m.content.trim()&&!old?.content.trim()&&(m.status==='running'||old?.status==='running'))body.classList.add('text-emerge');
   if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'){markdown(body as HTMLElement,m.content,m.status!=='running');}else body.textContent=m.content;}
   const error=row.lastElementChild!;
-  error.textContent=m.error||'';
+  error.textContent=m.error||(m.initiative?'Начала разговор сама':'');
+  row.classList.toggle('initiative-message',!!m.initiative);
   row.classList.toggle('generating',m.status==='running');
   if(m.role==='assistant'){row.dataset.dialogueMode=dialogueMode(m.dialogue_mode);row.dataset.answerStatus=m.status||'done';}
 }
@@ -308,7 +309,8 @@ async function refresh(force=false){
   if(stateBusy)return false;
   stateBusy=true;
   try{
-    const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||''});
+    const present=!document.hidden&&document.hasFocus()&&!historyMode&&!sending&&!pending&&!active&&!updating&&!uploading&&!attachments.length&&!el<HTMLTextAreaElement>('prompt').value.trim()&&!document.querySelector('dialog[open]')&&nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight);
+    const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||'',present});
     active=delta.active;generating=!!delta.generating;if(!generating)stopping=false;
     const anchor=delta.changed||pending?captureScroll():null;
     if(delta.changed){
@@ -559,7 +561,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;initiative?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -745,6 +747,7 @@ function renderQueen(data:QueenData){
       const label=qNode('label','','queen-live-label'),check=document.createElement('input');check.type='checkbox';check.checked=!!g.enabled;
       check.onchange=async()=>{check.disabled=true;try{await api('personality/growth',{enabled:check.checked});await loadQueen(true);}catch(e){check.checked=!check.checked;notice(e,'queen-status');}finally{check.disabled=false;}};
       label.append(check,qNode('span','Автоматическое развитие'));detail.append(label);
+      if(data.initiative){const l=qNode('label','','queen-live-label'),i=document.createElement('input');i.type='checkbox';i.checked=!!data.initiative.enabled;i.onchange=async()=>{i.disabled=true;try{await api('personality/initiative',{enabled:i.checked});await loadQueen(true);}catch(e){i.checked=!i.checked;notice(e,'queen-status');}finally{i.disabled=false;}};l.append(i,qNode('span','Иногда начинать разговор первой'));detail.append(l);}
       for(const row of g.runs||[])qLine(detail,new Date(row.started*1000).toLocaleString('ru-RU'),(labels[row.status]||row.status)+(row.code?' · '+row.code:''));
       detail.append(qNode('small','Только подтверждённые бесплатные модели. Без изменения кода, личности или разрешений.'));sec.append(detail);
     }
