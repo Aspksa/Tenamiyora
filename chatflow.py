@@ -11,6 +11,7 @@ import living_memory
 import sys
 import composer
 import personality
+import queen
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -163,7 +164,7 @@ def context(core,prompt,cfg,user_id):
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        reflection=personality.reflection_context(c,cfg)
+        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)
     history=[]
     remaining=24000
     for row in rows:
@@ -262,6 +263,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
                 personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
+                queen.record(c,request_id,cfg,status,prompt,user_id)
         except Exception:
             core.logging.exception("Unable to persist final chat status")
             # A later sync repairs an orphaned running job after the lock is released.
