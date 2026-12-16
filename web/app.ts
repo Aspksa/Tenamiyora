@@ -284,6 +284,7 @@ function renderMessage(m:Message){
 function syncSend(){
   const send=el<HTMLButtonElement>('send');
   send.classList.toggle('is-stop',generating);
+  document.body.classList.toggle('chat-generating',generating);
   send.title=generating?'Остановить генерацию':'Отправить сообщение в Cloud.ru';send.setAttribute('aria-label',generating?'Остановить':'Отправить');
   send.disabled=generating?stopping:updating||sending||!!pending||active||uploading;
   el('attach-toggle').toggleAttribute('disabled',uploading||sending||!!pending);
@@ -849,7 +850,7 @@ function setupQueen(){
   }
   toggle.onclick=()=>{if(dialog.open)return;dialog.showModal();toggle.setAttribute('aria-expanded','true');queenRenderKey='';queenRevision='';queenData=null;el('queen-content').replaceChildren();apply();void loadQueen();scheduleLive();};
   el('queen-close').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{stopLive();queenRequest++;toggle.setAttribute('aria-expanded','false');toggle.focus({preventScroll:true});});
+  dialog.addEventListener('close',()=>{stopLive();queenRequest++;toggle.setAttribute('aria-expanded','false');el('chat-tools-toggle').focus({preventScroll:true});});
   dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
   el('queen-center').onclick=()=>{geometry.x=0;geometry.y=0;apply(true);};
   full.onclick=()=>{maximized=!maximized;full.setAttribute('aria-pressed',String(maximized));apply();};
@@ -878,16 +879,33 @@ function setupComposer(){
   const updateMotion=()=>document.body.classList.toggle('page-idle',document.hidden);
   document.addEventListener('visibilitychange',updateMotion);updateMotion();
   const names=['attach','skill','agent'];
+  const tools=el('chat-tools'),toolsToggle=el('chat-tools-toggle'),soulToggle=el('soul-toggle');
   function closeMenus(except=''){for(const name of names){const open=name===except;el(name+'-menu').hidden=!open;el(name+'-toggle').setAttribute('aria-expanded',String(open));}}
+  function setTools(open:boolean,restore=false){
+    tools.hidden=!open;toolsToggle.setAttribute('aria-expanded',String(open));
+    if(!open){closeMenus();if(restore)toolsToggle.focus({preventScroll:true});}
+  }
+  toolsToggle.onclick=()=>setTools(tools.hidden);
+  function setSoul(open:boolean){
+    document.body.classList.toggle('soul-expanded',open);
+    soulToggle.setAttribute('aria-expanded',String(open));
+    soulToggle.setAttribute('aria-label',open?'Свернуть ядро':'Показать ядро');
+  }
+  soulToggle.onclick=()=>setSoul(!document.body.classList.contains('soul-expanded'));
   for(const name of names)el(name+'-toggle').onclick=()=>closeMenus(el(name+'-menu').hidden?name:'');
   setupQueen();
-  el('queen-toggle').addEventListener('click',()=>closeMenus());
-  document.addEventListener('click',event=>{if(!(event.target as Element).closest('.composer-menu-wrap'))closeMenus();});
-  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenus();});
+  el('queen-toggle').addEventListener('click',()=>setTools(false));
+  el('chat-cloud').onclick=()=>{setTools(false,true);el('open-cloud').click();};
+  el('chat-update').onclick=()=>{setTools(false,true);el('open-update').click();};
+  el('voice').addEventListener('click',()=>setTools(false,true));
+  document.addEventListener('click',event=>{if(!(event.target as Element).closest('.composer-tools'))setTools(false);});
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!tools.hidden){setTools(false,true);event.preventDefault();}
+  });
   const file=el<HTMLInputElement>('attach-input');
-  for(const button of el('attach-menu').querySelectorAll<HTMLButtonElement>('button[data-kind]'))button.onclick=()=>{file.accept=accepts[button.dataset.kind||'document'];closeMenus();file.click();};
+  for(const button of el('attach-menu').querySelectorAll<HTMLButtonElement>('button[data-kind]'))button.onclick=()=>{file.accept=accepts[button.dataset.kind||'document'];setTools(false,true);file.click();};
   file.onchange=()=>void addFiles(Array.from(file.files||[]));
-  for(const name of ['skill','agent'])el<HTMLSelectElement>(name+'-select').onchange=()=>{const selected=el<HTMLSelectElement>(name+'-select').value;el(name+'-toggle').classList.toggle('selected',!!selected);closeMenus();prompt.focus({preventScroll:true});};
+  for(const name of ['skill','agent'])el<HTMLSelectElement>(name+'-select').onchange=()=>{const selected=el<HTMLSelectElement>(name+'-select').value;el(name+'-toggle').classList.toggle('selected',!!selected);setTools(false);prompt.focus({preventScroll:true});};
   // Native browser speech recognition is optional; browser provider may process audio remotely.
   const w=window as unknown as {SpeechRecognition?:new()=>any;webkitSpeechRecognition?:new()=>any};
   const Speech=w.SpeechRecognition||w.webkitSpeechRecognition;
