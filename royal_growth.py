@@ -7,7 +7,7 @@ import royal_dialogue as rd
 import freefirst
 import model_catalog
 
-VERSION="11.0"
+VERSION="12.0"
 MODES=("royal","playful","intellectual","work","attentive","creative")
 RULES={
  "natural":"Говори естественными фразами, без канцелярских и служебных оборотов.",
@@ -16,11 +16,21 @@ RULES={
  "questions":"Не заканчивай реплику вопросом без смысловой необходимости.",
  "titles":"Не повторяй титул и число хвостов без причины.",
  "no_redirect":"Не превращай дружескую беседу в предложение поработать.",
+ "verify":"Перед ответом сопоставь выводы с исходными данными и ограничениями; явно разделяй проверенное и предположения.",
+ "structure":"Для сложной задачи выдели зависимости и критерии результата, затем проверь, что ответ им соответствует.",
+ "recall":"Учитывай найденные прежние решения и исправления; не спрашивай повторно уже известное и не выдавай старое предположение за факт.",
+ "alternatives":"Если есть содержательный выбор, сопоставь варианты по существенным критериям, не выдумывая данные.",
 }
 CUES={"как робот":"natural","слишком официально":"natural","слишком сухо":"warm",
  "не повторяйся":"variety","слишком много титулов":"titles","слишком много вопросов":"questions",
- "не предлагай каждый раз поработать":"no_redirect"}
+ "не предлагай каждый раз поработать":"no_redirect",
+ "проверь логику":"verify","ошибка в рассуждении":"verify","ты противоречишь себе":"verify",
+ "пропустила условия":"structure","нет плана":"structure",
+ "ты забыла решение":"recall","ты забыла что мы обсуждали":"recall","опять спрашиваешь одно и то же":"recall",
+ "сравни варианты":"alternatives","не учла альтернативы":"alternatives"}
 SOCIAL=("royal","playful","attentive")
+REASONING=("work","intellectual","creative")
+COGNITIVE=("verify","structure","recall","alternatives")
 MIN_NEW=5
 INTERVAL=6*3600
 MAX_DAILY=2
@@ -53,7 +63,9 @@ def enabled(c):
     return bool(c.execute("SELECT enabled FROM growth_state WHERE id=1").fetchone()[0])
 
 def permitted(code,mode,config):
-    if mode not in SOCIAL or config["adaptation"]!="auto":return False
+    if config["adaptation"]!="auto":return False
+    if code in COGNITIVE:return mode in REASONING
+    if mode not in SOCIAL:return False
     if code=="warm" and (mode=="attentive" or config["warmth"]!="balanced"):return False
     return code in RULES
 
@@ -83,7 +95,7 @@ def evidence(c):
     for r in c.execute("""SELECT v.mode,u.content FROM royal_feedback f JOIN royal_voice_turns v ON v.answer_id=f.target_id
        JOIN messages u ON u.id=f.source_id WHERE f.kind='style' ORDER BY f.source_id DESC LIMIT 40"""):
         code=CUES.get(rd.clean(r["content"]))
-        if code and r["mode"] in SOCIAL:counts[(r["mode"],code)]=counts.get((r["mode"],code),0)+1
+        if code and r["mode"] in MODES:counts[(r["mode"],code)]=counts.get((r["mode"],code),0)+1
     recent={}
     for r in c.execute("""SELECT v.mode,m.content FROM royal_voice_turns v JOIN messages m ON m.id=v.answer_id
       LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE (j.status IS NULL OR j.status='done')
@@ -122,7 +134,7 @@ def claim(c,now):
         c.execute("UPDATE growth_state SET status='collecting' WHERE id=1")
         return None
     run=c.execute("INSERT INTO growth_runs(started,through_id,status) VALUES(?,?,'running')",(now,rows["last"])).lastrowid
-    c.execute("UPDATE growth_state SET last_attempt=?,through_id=?,status='running' WHERE id=1",(now,rows["last"]))
+    c.execute("UPDATE growth_state SET last_attempt=?,status='running' WHERE id=1",(now,))
     return run,candidates
 
 def choose(raw,candidates):
@@ -188,7 +200,9 @@ def run_once(core,now=None):
                         else:
                             c.execute("INSERT OR IGNORE INTO growth_rules(mode,code,run_id,activated) VALUES(?,?,?,?)",(mode,code,run,now))
                     c.execute("UPDATE growth_runs SET status=?,model=?,mode=?,code=? WHERE id=?",(status,model,*(choice or ("","")),run))
-                    c.execute("UPDATE growth_state SET status=? WHERE id=1",(status,))
+                    c.execute("UPDATE growth_state SET status=CASE WHEN enabled=0 THEN 'paused' ELSE ? END WHERE id=1",(status,))
+                    if status in ("applied","no_change","rejected"):
+                        c.execute("UPDATE growth_state SET through_id=max(through_id,(SELECT through_id FROM growth_runs WHERE id=?)) WHERE id=1",(run,))
                     c.execute("DELETE FROM growth_runs WHERE id IN (SELECT id FROM growth_runs ORDER BY id DESC LIMIT -1 OFFSET 200)")
         finally:LOCK.release()
 
@@ -198,4 +212,5 @@ def snapshot(c):
     s["active"]=sum(bool(r["active"]) and r["activated"]>time.time()-TTL for r in s["rules"])
     s["runs"]=[dict(r) for r in c.execute("SELECT started,status,model,mode,code FROM growth_runs ORDER BY id DESC LIMIT 12")]
     s["total"]=c.execute("SELECT COUNT(*) FROM growth_runs").fetchone()[0]
+    s["domains"]={name:sum(bool(r["active"]) and r["activated"]>time.time()-TTL and ((r["code"] in COGNITIVE)==cognitive) for r in s["rules"]) for name,cognitive in (("dialogue",False),("reasoning",True))}
     return s

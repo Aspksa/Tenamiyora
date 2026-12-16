@@ -158,7 +158,14 @@ def context(c,prompt,cfg):
         for other in c.execute("SELECT f.category,f.key,f.value FROM queen_links l JOIN queen_facts f ON f.id=CASE WHEN l.a=? THEN l.b ELSE l.a END WHERE (l.a=? OR l.b=?) AND f.status='active' LIMIT 2",(r["id"],r["id"],r["id"])):
             item=dict(other)
             if item not in linked:linked.append(item)
-    conflicts=[dict(r) for r in c.execute("SELECT category,key,value FROM queen_facts WHERE status='conflict' ORDER BY id DESC LIMIT 20") if query & set(re.findall(r"[^\W_]{3,}",r["key"]))][:3]
+    # Show competing values together, with original source IDs. Neither is silently preferred.
+    conflicts=[]
+    for group in c.execute("SELECT DISTINCT category,key FROM queen_facts WHERE status='conflict' ORDER BY id DESC LIMIT 50"):
+        key_terms=set(re.findall(r"[^\W_]{3,}",normalized(group["key"])))
+        if not query & key_terms:continue
+        alternatives=[dict(r) for r in c.execute("SELECT value,status,source_id FROM queen_facts WHERE category=? AND key=? AND status IN ('active','conflict') ORDER BY id DESC LIMIT 6",(group["category"],group["key"]))]
+        conflicts.append({"category":group["category"],"key":group["key"],"alternatives":alternatives})
+        if len(conflicts)>=3:break
     ambiguous={(r["category"],r["key"]) for r in c.execute("SELECT DISTINCT category,key FROM queen_facts WHERE status='conflict'")}
     selected=[r for r in selected if (r["category"],r["key"]) not in ambiguous]
     linked=[r for r in linked if (r["category"],r["key"]) not in ambiguous]

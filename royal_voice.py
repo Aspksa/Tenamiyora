@@ -7,7 +7,7 @@ import royal_evolution as evolution
 import royal_bond as bond
 import royal_growth as growth
 
-VERSION="11.1"
+VERSION="12.0"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -196,6 +196,8 @@ def context(c,prompt,cfg,user_id=None):
     config=dict(policy["config"],length=policy["length"],complexity=policy["complexity"],humor=policy["humor"])
     rules=[RULES[mode],style_text(tuple(sorted(config.items())))]
     rules.extend(growth.RULES[code] for code,_ in policy.get("growth_rules",[]) if growth.permitted(code,mode,config))
+    if mode in ("work","intellectual"):
+        rules.append("Учитывай условия задачи, проверяй причинно-следственные связи, вычисления и выводы. При нехватке данных обозначь допущения. Не утверждай, что внешняя проверка выполнена, если её не было.")
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
     if act in ("sharing","reflection","listen","good_news","reciprocal","opinion"):
@@ -215,7 +217,7 @@ def context(c,prompt,cfg,user_id=None):
     if evidence["repeated_openings"]:rules.append("Избегай повторяющихся необязательных вступлений.")
     if evidence["recurring_phrases"] and mode in ("royal","playful","attentive"):
         rules.append("Не повторяй без повода недавние образные обороты и титулы.")
-    if config["adaptation"]=="auto" and mode in ("royal","playful","attentive"):
+    if config["adaptation"]=="auto":
         rules.extend(x for x in evidence["presentation_corrections"] if x!=cue)
     if mode in ("royal","playful") and evidence["recent_count"]>=3 and evidence["question_endings"]*2>=evidence["recent_count"]:
         rules.append("Недавние ответы часто заканчиваются вопросом. Если продолжение не требует уточнения, заверши реплику естественно, без вопроса.")

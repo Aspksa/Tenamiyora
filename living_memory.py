@@ -176,3 +176,22 @@ def analyze(core,flow,request_id,user_id,prompt,cfg):
     finally:
         with core.db() as c:
             c.execute("UPDATE memory_analysis SET status=? WHERE request_id=?",(status,request_id))
+
+
+def maintain(c):
+    """Repair orphaned derived indexes only; never delete conversations or memory content."""
+    c.execute("DELETE FROM memory_links WHERE NOT EXISTS(SELECT 1 FROM memories WHERE id=a) OR NOT EXISTS(SELECT 1 FROM memories WHERE id=b)")
+    c.execute("DELETE FROM memory_vectors WHERE NOT EXISTS(SELECT 1 FROM memories WHERE id=memory_id)")
+    c.execute("DELETE FROM memory_meta WHERE NOT EXISTS(SELECT 1 FROM memories WHERE id=memory_id)")
+    c.execute("DELETE FROM memory_hash WHERE NOT EXISTS(SELECT 1 FROM memories WHERE id=memory_id)")
+    # A surviving duplicate must be retrievable if its canonical memory disappeared.
+    c.execute("DELETE FROM memory_duplicates WHERE NOT EXISTS(SELECT 1 FROM memories WHERE id=canonical_id)")
+    c.execute("DELETE FROM queen_links WHERE NOT EXISTS(SELECT 1 FROM queen_facts WHERE id=a) OR NOT EXISTS(SELECT 1 FROM queen_facts WHERE id=b)")
+    c.execute("DELETE FROM bond_links WHERE NOT EXISTS(SELECT 1 FROM messages WHERE id=a) OR NOT EXISTS(SELECT 1 FROM messages WHERE id=b)")
+
+def health(c):
+    return {"memories":c.execute("SELECT COUNT(*) FROM memories").fetchone()[0],
+        "links":c.execute("SELECT COUNT(*) FROM memory_links l JOIN memories a ON a.id=l.a JOIN memories b ON b.id=l.b").fetchone()[0],
+        "duplicates":c.execute("SELECT COUNT(*) FROM memory_duplicates d JOIN memories m ON m.id=d.id JOIN memories a ON a.id=d.canonical_id").fetchone()[0],
+        "conflicts":c.execute("SELECT COUNT(*) FROM (SELECT DISTINCT category,key FROM queen_facts WHERE status='conflict')").fetchone()[0],
+        "episodes":c.execute("SELECT COUNT(*) FROM bond_episodes e JOIN messages m ON m.id=e.source_id").fetchone()[0]}

@@ -419,6 +419,8 @@ def main():
         while True:
             time.sleep(3600)
             try:
+                with db() as c:
+                    living_memory.maintain(c)
                 chatflow.backup(sys.modules[__name__])
             except Exception:
                 logging.exception("SQLite backup failed")

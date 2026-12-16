@@ -134,12 +134,13 @@ def embeddings(core,model,inputs,key):
 def retrieve(core,prompt,cfg):
     with core.db() as c:
         local=living_memory.hybrid(c,prompt,5)
+        fallback=[r["content"] for r in local]
+        em="" if cfg.get("free_first")=="1" else cfg.get("embedding_model","")
+        if not em:return fallback
         notes=[(r["id"],r["content"]) for r in c.execute("SELECT m.id,m.content FROM memories m LEFT JOIN memory_meta x ON x.memory_id=m.id WHERE NOT EXISTS(SELECT 1 FROM memory_duplicates d WHERE d.id=m.id) ORDER BY COALESCE(x.importance,50) DESC,m.id DESC LIMIT 1000")]
     q=terms(prompt)
     lexical=sorted(notes,key=lambda r:len(q & terms(r[1]))/max(1,len(q | terms(r[1]))),reverse=True)
-    fallback=[r["content"] for r in local]
-    em="" if cfg.get("free_first")=="1" else cfg.get("embedding_model","")
-    if not em or not notes:
+    if not notes:
         return fallback
     try:
         with core.db() as c:
