@@ -53,12 +53,15 @@ function inline(parent:HTMLElement,text:string){
   }
   parent.append(document.createTextNode(text.slice(last)));
 }
-function markdown(parent:HTMLElement,source:string){
-  parent.replaceChildren();
+type MarkdownBlock={start:number;end:number;node:HTMLElement};
+function parseMarkdown(parent:HTMLElement,source:string,offset=0):MarkdownBlock[]{
+  const blocks:MarkdownBlock[]=[];
   const lines=source.replace(/\r\n/g,'\n').split('\n');
   const fence=String.fromCharCode(96).repeat(3);
   const cells=(line:string)=>line.trim().replace(/^\||\|$/g,'').split('|').map(v=>v.trim());
   for(let i=0;i<lines.length;){
+    const start=i, previous=parent.lastElementChild;
+    try{
     const line=lines[i];
     if(!line.trim()){i++;continue;}
     if(line.trimStart().startsWith(fence)){
@@ -79,7 +82,71 @@ function markdown(parent:HTMLElement,source:string){
     if(list){const ordered=!!list[2],node=document.createElement(ordered?'ol':'ul');if(ordered)(node as HTMLOListElement).start=Number(list[2]);while(i<lines.length){const match=/^\s*(?:([-+*])|(\d+)\.)\s+(.+)$/.exec(lines[i]);if(!match||!!match[2]!==ordered)break;const li=document.createElement('li');inline(li,match[3]);node.append(li);i++;}parent.append(node);continue;}
     if(/^>\s?/.test(line)){const quote=document.createElement('blockquote');while(i<lines.length&&/^>\s?/.test(lines[i])){if(quote.childNodes.length)quote.append(document.createElement('br'));inline(quote,lines[i++].replace(/^>\s?/,''));}parent.append(quote);continue;}
     const p=document.createElement('p');inline(p,line);parent.append(p);i++;
+    }finally{
+      const node=parent.lastElementChild;
+      if(node&&node!==previous)blocks.push({start:offset+start,end:offset+i,node:node as HTMLElement});
+    }
   }
+  return blocks;
+}
+type MarkdownState={source:string;blocks:MarkdownBlock[]};
+const liveMarkdown=new WeakMap<HTMLElement,MarkdownState>();
+const markdownCache=new Map<string,HTMLElement>();
+const MARKDOWN_CACHE_LIMIT=64, MARKDOWN_CACHE_CHARS=350000;
+let markdownCacheChars=0;
+function stableBlockCount(blockCount:number,appendOnly:boolean){
+  // The last two blocks may change type (e.g. a table header or incomplete list).
+  return appendOnly?Math.max(0,blockCount-2):0;
+}
+function rememberMarkdown(source:string,parent:HTMLElement){
+  if(source.length>60000)return;
+  if(markdownCache.has(source)){markdownCache.delete(source);markdownCacheChars-=source.length;}
+  markdownCache.set(source,parent.cloneNode(true) as HTMLElement);markdownCacheChars+=source.length;
+  while(markdownCache.size>MARKDOWN_CACHE_LIMIT||markdownCacheChars>MARKDOWN_CACHE_CHARS){
+    const first=markdownCache.keys().next().value as string|undefined;if(first===undefined)break;
+    markdownCache.delete(first);markdownCacheChars-=first.length;
+  }
+}
+function markdown(parent:HTMLElement,raw:string,complete:boolean){
+  const source=raw.replace(/\r\n/g,'\n');
+  const previous=liveMarkdown.get(parent);
+  if(previous?.source===source){
+    if(complete){rememberMarkdown(source,parent);liveMarkdown.delete(parent);}
+    return;
+  }
+  if(complete&&!previous){
+    const cached=markdownCache.get(source);
+    if(cached){
+      markdownCache.delete(source);markdownCache.set(source,cached);
+      parent.replaceChildren(...Array.from(cached.childNodes,n=>n.cloneNode(true)));return;
+    }
+  }
+  const keep=stableBlockCount(previous?.blocks.length||0,!!previous&&source.startsWith(previous.source));
+  const offset=keep?previous!.blocks[keep-1].end:0;
+  const suffix=source.split('\n').slice(offset).join('\n');
+  const temp=document.createElement('div');
+  const parsed=parseMarkdown(temp,suffix,offset);
+  const old=previous?.blocks.slice(keep)||[];
+  const result=previous?.blocks.slice(0,keep)||[];
+  // Keep identical DOM blocks, including the stable prefix; mutate the changing tail only.
+  for(let i=0;i<parsed.length;i++){
+    const block=parsed[i],existing=old[i]?.node;
+    if(existing&&existing.isEqualNode(block.node)){
+      block.node=existing;
+    }else if(existing){
+      existing.replaceWith(block.node);
+    }else{
+      parent.append(block.node);
+    }
+    result.push(block);
+  }
+  for(const block of old.slice(parsed.length))block.node.remove();
+  // No previous state means the row may contain a plain-text placeholder.
+  if(!previous){
+    parent.replaceChildren(...result.map(b=>b.node));
+  }
+  if(complete){rememberMarkdown(source,parent);liveMarkdown.delete(parent);}
+  else liveMarkdown.set(parent,{source,blocks:result});
 }
 const messageCache=new Map<number,Message>();
 const messageNodes=new Map<number,HTMLElement>();
@@ -90,8 +157,52 @@ function persistPending(){try{if(pending)sessionStorage.setItem('tenamiyora-pend
 let revision=-1,active=false,historyMode=false,needRetry=false;
 const MAX_VISIBLE=160;
 type Delta={revision:number;active:boolean;request_status:string;changed:boolean;reset?:boolean;messages?:Message[];configured?:boolean;counts?:{messages:number;memories:number}};
-let updating=false,lastDraw=-1,lastPoll=0;
+let updating=false,lastDraw=-1;
+let pollTimer:ReturnType<typeof setTimeout>|undefined,polling=false,pollAgain=false,quietPolls=0,failedPolls=0;
 const messages=el('messages');
+type ScrollAnchor={node:Element|null;row:Element|null;offset:number;rowOffset:number;top:number;follow:boolean};
+function captureScroll(followBottom=true):ScrollAnchor{
+  const top=messages.scrollTop, rect=messages.getBoundingClientRect();
+  const follow=followBottom&&!historyMode&&messages.scrollHeight-top-messages.clientHeight<80;
+  const row=Array.from(messages.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||null;
+  const body=row?.firstElementChild;
+  const node=body?Array.from(body.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||row:row;
+  return {node,row,offset:node?node.getBoundingClientRect().top-rect.top:0,rowOffset:row?row.getBoundingClientRect().top-rect.top:0,top,follow};
+}
+function restoreScroll(anchor:ScrollAnchor){
+  if(anchor.follow){messages.scrollTop=messages.scrollHeight;return;}
+  const rect=messages.getBoundingClientRect();
+  if(anchor.node&&messages.contains(anchor.node))messages.scrollTop+=anchor.node.getBoundingClientRect().top-rect.top-anchor.offset;
+  else if(anchor.row&&messages.contains(anchor.row))messages.scrollTop+=anchor.row.getBoundingClientRect().top-rect.top-anchor.rowOffset;
+  else messages.scrollTop=anchor.top;
+}
+function pollDelay(hidden:boolean,fast:boolean,quiet:number,failed:number){
+  if(hidden)return 20000;
+  if(failed)return Math.min(12000,800*2**Math.min(failed,4));
+  if(fast)return quiet>=4?750:300;
+  return 5000;
+}
+function schedulePoll(delay:number){
+  clearTimeout(pollTimer);
+  if(polling){pollAgain=true;return;}
+  pollTimer=setTimeout(()=>void poll(),delay);
+}
+async function poll(){
+  if(polling){pollAgain=true;return;}
+  if(document.hidden)return;
+  polling=true;
+  try{
+    const changed=await refresh();
+    quietPolls=changed?0:quietPolls+1;failedPolls=0;
+  }catch{failedPolls++;}
+  finally{
+    polling=false;
+    const fast=sending||!!pending||active;
+    const delay=pollAgain?0:pollDelay(document.hidden,fast,quietPolls,failedPolls);
+    pollAgain=false;
+    if(!document.hidden)schedulePoll(delay);
+  }
+}
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
   if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error)return;
@@ -99,6 +210,7 @@ function renderMessage(m:Message){
   let row=messageNodes.get(m.id);
   if(!row){
     row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
+    if(m.status==='running')row.classList.add('arriving');
     row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
     row.append(document.createElement('div'),document.createElement('small'));
     messageNodes.set(m.id,row);
@@ -106,7 +218,7 @@ function renderMessage(m:Message){
     row.dataset.id=String(m.id);messages.insertBefore(row,next||null);
   }
   const body=row.firstElementChild!;
-  if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'&&m.status!=='running')markdown(body as HTMLElement,m.content);else body.textContent=m.content;}
+  if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant')markdown(body as HTMLElement,m.content,m.status!=='running');else body.textContent=m.content;}
   const error=row.lastElementChild!;
   error.textContent=m.error||'';
   row.classList.toggle('generating',m.status==='running');
@@ -129,40 +241,41 @@ function trimHistory(keepOld:boolean){
 }
 function showPending(){
   if(!pending||document.getElementById('optimistic'))return;
-  const row=document.createElement('div');row.className='msg user';row.id='optimistic';row.textContent=pending.text;messages.append(row);
+  const row=document.createElement('div');row.className='msg user';row.id='optimistic';row.classList.add('arriving');row.textContent=pending.text;messages.append(row);
 }
 async function refresh(force=false){
-  if(stateBusy)return;
+  if(stateBusy)return false;
   stateBusy=true;
   try{
     const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||''});
     active=delta.active;
+    const anchor=captureScroll();
     if(delta.changed){
       el('open-cloud').classList.toggle('configured',!!delta.configured);
       const count=(delta.counts?.messages||0)+(delta.counts?.memories||0);
       if(count!==lastDraw){draw(count);lastDraw=count;}
-      const follow=!historyMode&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
       if(delta.reset&&!historyMode){clearHistory();moreHistory=(delta.messages?.length||0)>=40;}
       if(!historyMode)for(const m of delta.messages||[])renderMessage(m);
       revision=delta.revision;
       if(!historyMode)trimHistory(false);
-      if(follow)messages.scrollTop=messages.scrollHeight;
     }
     if(pending&&delta.request_status&&delta.request_status!=='missing'){
       pending=null;needRetry=false;persistPending();document.getElementById('optimistic')?.remove();notice('');
     }else if(pending&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
     syncSend();
+    if(delta.changed||anchor.follow)restoreScroll(anchor);
+    return delta.changed;
   }finally{stateBusy=false;}
 }
 async function loadOlder(){
   if(loadingOlder||!moreHistory||!oldest)return;
-  loadingOlder=true;historyMode=true;const height=messages.scrollHeight;
+  loadingOlder=true;historyMode=true;
   try{
     const page=await api<{messages:Message[]}>('history',{before:oldest});
+    const anchor=captureScroll(false);
     for(const m of page.messages)renderMessage(m);
     moreHistory=page.messages.length>=40;
-    const addedHeight=messages.scrollHeight-height;
-    trimHistory(true);messages.scrollTop=Math.max(0,messages.scrollTop+addedHeight);
+    trimHistory(true);restoreScroll(anchor);
   }catch(error){notice(error);}finally{loadingOlder=false;}
 }
 async function latest(){
@@ -171,7 +284,7 @@ async function latest(){
 }
 async function sendPending(){
   if(!pending||sending||active||updating)return;
-  sending=true;needRetry=false;syncSend();notice('');
+  sending=true;needRetry=false;quietPolls=0;schedulePoll(0);syncSend();notice('');
   const attempt=pending;
   try{
     await api('chat/start',{request_id:attempt.id,content:attempt.text,allow_cloud:true});
@@ -326,8 +439,10 @@ async function start(){
   setMenu(localStorage.getItem('tenamiyora-menu')==='1');
   menu.onclick=()=>{const collapsed=!document.body.classList.contains('menu-collapsed');setMenu(collapsed);localStorage.setItem('tenamiyora-menu',collapsed?'1':'0');};
   messages.addEventListener('scroll',()=>{if(messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
-  let disconnected=false;
-  setInterval(async()=>{if(document.hidden)return;const now=Date.now();const fast=sending||!!pending||active;if(!fast&&!disconnected&&now-lastPoll<5000)return;lastPoll=now;try{await refresh();disconnected=false;}catch{disconnected=true;}},700);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(pollTimer);}else{quietPolls=0;schedulePoll(0);}});
+  window.addEventListener('online',()=>{failedPolls=0;schedulePoll(0);});
+  window.addEventListener('focus',()=>schedulePoll(0));
+  schedulePoll(active||pending?0:5000);
   let pendingCommit='';
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
