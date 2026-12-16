@@ -615,9 +615,9 @@ async function loadQueen(force=false){
     const data=await api<QueenData>('personality/panel',{tab,agent:el<HTMLSelectElement>('agent-select').value,skill:el<HTMLSelectElement>('skill-select').value});
     if(id!==queenRequest||!dialog.open)return;
     const key=tab+JSON.stringify(data);queenData=data;el('queen-name').textContent=data.name;
-    if(force||key!==queenRenderKey){renderQueen(data);queenRenderKey=key;}
+    if(force||key!==queenRenderKey||!el('queen-content').childElementCount){renderQueen(data);queenRenderKey=key;}
     el('queen-status').textContent='Личность '+data.version+' · локально';
-    dialog.dataset.mood=data.state.mood;
+    dialog.dataset.mood=data.state.mood;el('queen-toggle').dataset.mood=data.state.mood;
   }catch(e){if(id===queenRequest&&dialog.open)notice(e,'queen-status');}
 }
 async function saveQueenStyle(body:unknown){
@@ -627,7 +627,7 @@ async function saveQueenStyle(body:unknown){
   el('queen-status').textContent='Сохранение…';
   try{await api('personality/style',body);if(dialog.open)await loadQueen(true);}
   catch(e){if(dialog.open){if(queenData)renderQueen(queenData);notice(e,'queen-status');}}
-  finally{queenSaving=false;}
+  finally{queenSaving=false;if(dialog.open)for(const control of el('queen-content').querySelectorAll<HTMLButtonElement|HTMLSelectElement>('button,select'))control.disabled=false;}
 }
 function setupQueen(){
   const dialog=el<HTMLDialogElement>('queen-dialog'),toggle=el('queen-toggle'),full=el('queen-full');
@@ -647,7 +647,7 @@ function setupQueen(){
   dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
   el('queen-center').onclick=()=>{geometry.x=0;geometry.y=0;apply(true);};
   full.onclick=()=>{maximized=!maximized;full.setAttribute('aria-pressed',String(maximized));apply();};
-  el('queen-refresh').onclick=()=>void loadQueen(true);
+  el('queen-refresh').onclick=()=>{if(!queenSaving)void loadQueen();};
   for(const button of dialog.querySelectorAll<HTMLButtonElement>('[data-queen-tab]'))button.onclick=()=>{
     if(queenSaving)return;queenTab=button.dataset.queenTab!;for(const b of dialog.querySelectorAll('[data-queen-tab]'))b.setAttribute('aria-pressed',String(b===button));el('queen-content').replaceChildren();queenData=null;void loadQueen();
   };

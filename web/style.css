@@ -499,3 +499,9 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 @media(max-width:700px){.queen-tabs{grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 8px;}.queen-window-header{padding:9px 10px;}.queen-heading svg{width:30px;height:30px;}.queen-heading h2{font-size:17px;}.queen-heading small{font-size:10px;}.queen-window-actions button{width:26px;height:28px;}.queen-tabs button{padding:5px 2px;}.queen-tabs svg{width:17px;height:17px;}#queen-content{padding:0 9px 12px;}.queen-section{padding:9px;}}
 @media(max-height:500px){.queen-tabs{grid-template-columns:repeat(9,minmax(0,1fr));}.queen-tabs svg{display:none;}.queen-window-header{padding:6px 10px;}}
 @media(prefers-reduced-motion:reduce){#queen-dialog,.queen-aura,#queen-toggle{animation:none!important;transition:none!important;}}
+
+#queen-toggle[data-mood=playful] { color:#f0d99b; }
+#queen-toggle[data-mood=concern] { color:#b6a177; }
+#queen-toggle[data-mood=joy] svg { filter:drop-shadow(0 0 3px #d4af5755); }
+@media (min-width:2560px){.queen-tabs button{font-size:12px;}.queen-section{font-size:15px;}}
+@media (max-width:380px){.queen-tabs{grid-template-columns:repeat(3,minmax(0,1fr));}.queen-heading small{max-width:160px;}}
