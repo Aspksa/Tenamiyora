@@ -33,5 +33,37 @@ class PersonalityTests(unittest.TestCase):
             server.chat({"content":"Привет","allow_cloud":True})
             self.assertTrue(mock.call_args.args[1]["messages"][0]["content"].startswith(personality.system_prompt()))
 
+    def test_reflection_is_local_idempotent_and_role_scoped(self):
+        cfg=server.config()
+        cfg["_composer"]={"agent":"developer","skill":"code"}
+        with server.db() as c:
+            for i in range(3):
+                personality.record(c,"test-"+str(i),cfg,"done","Готово",100)
+            personality.record(c,"test-0",cfg,"error","Хозяин",100)
+            personality.record(c,"failed",cfg,"error","",200)
+            stats=personality.reflection_stats(c,"developer","code")
+            self.assertEqual(stats["observed"],4)
+            self.assertEqual(stats["completed"],3)
+            self.assertEqual(stats["errors"],1)
+            self.assertEqual(personality.reflection_stats(c)["observed"],0)
+            self.assertIn("не обнаружено обращения",personality.reflection_context(c,cfg))
+        server.init()
+        with server.db() as c:
+            self.assertEqual(personality.reflection_stats(c,"developer","code")["observed"],4)
+
+    def test_reflection_address_and_limit(self):
+        with server.db() as c:
+            for i in range(510):
+                personality.record(c,str(i),{},"done","Хозяин, я готова.",100)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM personality_reflections").fetchone()[0],500)
+            self.assertEqual(personality.reflection_stats(c)["address_present"],20)
+            self.assertEqual(personality.reflection_stats(c)["observed"],20)
+
+    def test_role_coordination_does_not_claim_separate_agents(self):
+        prompt=personality.agent_prompt("code","reviewer","Проверь код","Найди ошибки")
+        self.assertIn("Тэнамийорой",prompt)
+        self.assertIn("внутри одного ответа",prompt)
+        self.assertIn("Не утверждай",prompt)
+
 if __name__=="__main__":
     unittest.main()

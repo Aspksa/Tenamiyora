@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 from pathlib import PurePath
 import model_catalog
 import freefirst
+import personality
 
 SKILLS={"":"", "research":"Систематизируй сведения, отделяй факты от предположений, не выдумывай источники.", "code":"Проанализируй код, предложи проверяемое решение и тесты.", "writing":"Создай связный текст в подходящем жанре, сохраняя исходные требования.", "analysis":"Разбери данные, объясни допущения и проверь выводы.", "summary":"Кратко выдели основные факты и решения."}
 AGENTS={"":"", "planner":"Разложи задачу на выполнимые этапы и критерии результата.", "reviewer":"Проверь результат на ошибки, пробелы и противоречия.", "writer":"Работай как редактор текста.", "developer":"Работай как инженер-программист, учитывай ограничения окружения."}
@@ -130,9 +131,9 @@ def apply(core,cfg,messages):
     opts=cfg.get("_composer",{})
     if not opts:
         return messages
-    instruction=" ".join(x for x in (SKILLS[opts["skill"]],AGENTS[opts["agent"]]) if x)
+    instruction=personality.agent_prompt(opts["skill"],opts["agent"],SKILLS[opts["skill"]],AGENTS[opts["agent"]])
     if instruction:
-        messages[0]["content"]+="\nПрофиль текущей задачи: "+instruction
+        messages[0]["content"]+="\n"+instruction
     parts=[{"type":"text","text":messages[-1]["content"]}]
     with core.db() as c:
         for fid in opts["attachments"]:
