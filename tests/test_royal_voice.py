@@ -131,6 +131,30 @@ class VoiceTests(unittest.TestCase):
             c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(joke,))
             self.assertNotIn(joke,v.context(c,"Пошути",{}))
 
+    def test_persona_questions_natural_and_separate_from_technical(self):
+        for prompt in ("лисичка ты красивая ?", "Лисичка, ты красивая?", "Как ты выглядишь?", "Сколько у тебя хвостов?"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(v.persona_question(prompt),"appearance")
+                self.assertEqual(v.classify(prompt),"royal")
+                self.assertTrue(v.persona_turn(prompt,{}))
+        self.assertEqual(v.persona_question("Ты хитрая?"),"character")
+        for prompt in ("Ты реально красивая или языковая модель?", "Есть ли у тебя физическое тело?", "Лисичка, проверь код", "Ты красивая? Исправь код"):
+            self.assertFalse(v.persona_turn(prompt,{}))
+        self.assertFalse(v.persona_turn("Ты красивая?",{"_composer":{"agent":"developer"}}))
+
+    def test_appearance_context_avoids_technical_noise(self):
+        with patch.object(chatflow,"retrieve",side_effect=AssertionError("irrelevant retrieval")):
+            messages=chatflow.context(server,"лисичка ты красивая ?",{},100)
+        system=messages[0]["content"]
+        self.assertIn("Ответь прямо о внешности Тэнамийоры",system)
+        self.assertIn("Разумеется, хозяин",system)
+        self.assertNotIn("Адаптивное состояние королевы",system)
+        self.assertNotIn("Записи памяти ниже",system)
+        self.assertEqual(messages[-1]["content"],"лисичка ты красивая ?")
+        technical=chatflow.context(server,"Ты действительно имеешь физическое тело?",{},100)[0]["content"]
+        self.assertIn("Адаптивное состояние королевы",technical)
+        self.assertIn("отвечай достоверно",technical)
+
     def test_repeated_openings(self):
         with server.db() as c:
             for i in range(3):

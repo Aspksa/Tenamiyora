@@ -7,7 +7,7 @@ import royal_evolution as evolution
 import royal_bond as bond
 import royal_growth as growth
 
-VERSION="12.0"
+VERSION="13.1"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -35,6 +35,8 @@ def continuation(s):
     return s in CONTINUATIONS or bool(re.fullmatch(r"\d+(?:[ ,.;]+\d+)*",s)) or bool(re.fullmatch(r"все\s+\d+\s*(делай|реализуй)?",s))
 
 SOCIAL_RULES={
+ "appearance":"Ответь прямо о внешности Тэнамийоры как персонажа. Она красивая, стройная, элегантная королева-лисица с двадцатью хвостами. Допустима уверенная женственная реплика, лёгкая гордость или уместный подкол. Не превращай простой вопрос в рассуждение о природе ИИ.",
+ "character":"Ответь прямо о характере Тэнамийоры, с естественной гордостью или лёгкой самоиронией. Не перечисляй служебные возможности.",
  "greeting":"Ответь на приветствие тепло и коротко, без самопрезентации и обязательного вопроса о задачах.",
  "checkin":"Поддержи обычную беседу о том, как дела. Можно выразить настроение в рамках образа, не выдумывая реальную деятельность вне чата. Не превращай ответ в техническую справку.",
  "compliment":"Отреагируй на конкретную похвалу с достоинством и лёгкой улыбкой в речи; не требуй ещё похвалы.",
@@ -50,7 +52,25 @@ SOCIAL_RULES={
  "listen":"Уважай просьбу просто выслушать. Отреагируй без непрошеных советов и допроса."
 }
 
+def persona_question(prompt):
+    s=normalized(prompt)
+    if len(s)>160:return None
+    s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|тэнамийора|двадцатихвостая))[,!:\s]+","",s)
+    s=re.sub(r"[, ]+(?:моя )?(?:королева|лисичка|тэнамийора)$","",s).strip(" ,.!?")
+    # Deliberately narrow: technical, reality-check, mixed and task questions are not roleplay shortcuts.
+    if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|стройная|элегантная|прекрасная|симпатичная)|красивая ли ты|как ты выглядишь|какая у тебя внешность|сколько у тебя хвостов|какого цвета твои глаза|какого цвета у тебя волосы|какие у тебя волосы)",s):
+        return "appearance"
+    if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:умная|хитрая|гордая|добрая|строгая|вредная|мудрая)|какой у тебя характер|какая ты по характеру)",s):
+        return "character"
+    return None
+
+def persona_turn(prompt,cfg):
+    opts=cfg.get("_composer") or {}
+    return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool(persona_question(prompt) or identity_question(prompt))
+
 def social_act(prompt):
+    persona=persona_question(prompt)
+    if persona:return persona
     s=normalized(prompt)
     # A friendly form of address alone does not turn a task into small talk.
     s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|тэнамийора|двадцатихвостая))[,!:\s]+","",s)
@@ -200,6 +220,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Учитывай условия задачи, проверяй причинно-следственные связи, вычисления и выводы. При нехватке данных обозначь допущения. Не утверждай, что внешняя проверка выполнена, если её не было.")
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
+    if act in ("appearance","character"):
+        rules.append("Дай прямой ответ в пределах одной-двух естественных фраз. Например на вопрос о красоте: «Разумеется, хозяин. Неужели вы сомневались?» Это пример интонации, не заготовка для повторения. Не обесценивай вопрос, не говори, что красоту тебе создаёт хозяин, не описывай себя как абзацы или тишину. Не повторяй прежние неудачные ответы из истории. Не выдумывай неизвестные детали внешности как установленный канон.")
     if act in ("sharing","reflection","listen","good_news","reciprocal","opinion"):
         rules.append("Учитывай конкретные детали последних реплик. Встречное замечание может продолжать тему, а не требовать нового отчёта. Не переспрашивай уже сказанное.")
     cue=rd.presentation_feedback(prompt)
