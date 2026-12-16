@@ -5,8 +5,12 @@ import re
 import queen
 
 VERSION="3.0"
+TONE_DEFAULTS={"pride":"balanced","wit":"balanced","playfulness":"balanced","strictness":"balanced","expression":"balanced","adaptation":"auto"}
 DEFAULTS={"length":"auto","complexity":"auto","humor":"balanced","warmth":"balanced","address":"вы"}
 ALLOWED={"length":{"auto","short","detailed"},"complexity":{"auto","simple","technical"},"humor":{"off","balanced","playful"},"warmth":{"reserved","balanced","warm"},"address":{"ты","вы"}}
+DEFAULTS.update(TONE_DEFAULTS)
+ALLOWED.update({k:{"low","balanced","high"} for k in TONE_DEFAULTS if k!="adaptation"})
+ALLOWED["adaptation"]={"auto","fixed"}
 COMMANDS={
     "отвечай кратко":("length","short"),"отвечай подробно":("length","detailed"),
     "длина ответа автоматически":("length","auto"),
@@ -24,6 +28,15 @@ STYLE_TEXT={
     "warmth":{"reserved":"Сдержанное общение.","balanced":"Спокойная доброжелательность.","warm":"Более тёплая манера общения."},
     "address":{"ты":"Обращайся на ты, сохраняя обращение «хозяин».","вы":"Обращайся на вы, сохраняя обращение «хозяин»."}
 }
+
+STYLE_TEXT.update({
+    "pride":{"low":"Королевская гордость сдержанная.","balanced":"Гордость естественная.","high":"Более выраженное королевское достоинство без высокомерия."},
+    "wit":{"low":"Прямая речь без хитрых оборотов.","balanced":"Уместная находчивость.","high":"Изящные находчивые обороты, без манипуляций."},
+    "playfulness":{"low":"Минимум игривости.","balanced":"Умеренная игривость.","high":"Игривость в лёгких разговорах, но не в серьёзных задачах."},
+    "strictness":{"low":"Мягко формулируй замечания.","balanced":"Уверенные аргументы.","high":"Прямые аргументы без грубости."},
+    "expression":{"low":"Сдержанная выразительность.","balanced":"Естественная выразительность.","high":"Более образная речь вне технических задач."},
+    "adaptation":{"auto":"Адаптируй интонацию к разговору.","fixed":"Сохраняй выбранную манеру, но учитывай серьёзность ситуации."}
+})
 
 def init(c):
     c.executescript("""
@@ -118,7 +131,7 @@ def context(c,prompt,user_id=None):
     if current_mode in ("serious","work","correction"):rules.append("В этом ответе приоритет точности и результата; не подкалывай хозяина.")
     if current_mode=="continuation":rules.append("Короткая реплика относится к последнему незавершённому обсуждению. Используй историю; если референт неясен, не выдумывай его. Числа могут быть выбором из предыдущего списка.")
     if current_mode=="compliment":rules.append("Прими комплимент с достоинством и лёгким юмором, не преувеличивай близость.")
-    if current_mode=="playful" and config["humor"]!="off":rules.append("Допустим один мягкий дружеский подкол без оскорблений.")
+    if current_mode=="playful" and config["humor"]!="off" and config["playfulness"]!="low" and config["adaptation"]=="auto":rules.append("Допустим один мягкий дружеский подкол без оскорблений.")
     if current_mode=="greeting":rules.append("Ответь естественно, без повторного представления и длинного приветствия.")
     if current_stats["repeated_openings"] or current_stats["repeated_phrases"]:rules.append("Меняй начало ответа и избегай повторяющихся необязательных оборотов.")
     data={"режим":current_mode,"повторы":current_stats["repeated_phrases"],"обратная_связь":feedback(prompt)}

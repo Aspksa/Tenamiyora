@@ -19,6 +19,7 @@ import composer
 import personality
 import queen
 import royal_dialogue
+import royal_panel
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -308,6 +309,13 @@ class Handler(BaseHTTPRequestHandler):
                 finally:
                     threading.Thread(target=self.server.shutdown,daemon=True).start()
                 return
+            elif self.path=="/api/personality/panel":
+                opts=composer.options(body)
+                with db() as c:
+                    result=royal_panel.read(c,body.get("tab","identity"),opts["agent"],opts["skill"])
+            elif self.path=="/api/personality/style":
+                with db() as c:
+                    result={"settings":royal_panel.save_style(c,body)}
             elif self.path=="/api/personality/status":
                 opts=composer.options(body)
                 with db() as c:

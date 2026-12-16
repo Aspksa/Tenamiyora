@@ -1,0 +1,52 @@
+"""Local-only royal control center. No model calls or mutable identity."""
+import queen
+import royal_dialogue as rd
+import personality
+import composer
+
+TABS={"identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
+
+def save_style(c,body):
+    reset=body.get("reset",False)
+    changes=body.get("settings",{})
+    if type(reset) is not bool or not isinstance(changes,dict) or (reset and changes):
+        raise ValueError("Некорректные настройки")
+    if reset:changes=rd.DEFAULTS
+    for k,v in changes.items():
+        if k not in rd.ALLOWED or not isinstance(v,str) or v not in rd.ALLOWED[k]:
+            raise ValueError("Недопустимое значение настройки")
+    previous=rd.settings(c)
+    for k,v in changes.items():
+        if previous[k]!=v:
+            c.execute("UPDATE dialogue_settings SET value=? WHERE key=?",(v,k))
+            c.execute("INSERT INTO dialogue_preferences(key,value,source_id) VALUES(?,?,NULL)",(k,v))
+    c.execute("DELETE FROM dialogue_preferences WHERE id IN (SELECT id FROM dialogue_preferences ORDER BY id DESC LIMIT -1 OFFSET 200)")
+    return rd.settings(c)
+
+def read(c,tab,agent="",skill=""):
+    if tab not in TABS:raise ValueError("Неизвестный раздел")
+    state=dict(c.execute("SELECT mood,intensity,turns,successes,errors,stopped FROM queen_state WHERE id=1").fetchone())
+    result={"name":personality.NAME,"version":personality.VERSION,"state":state}
+    if tab in ("identity","mood"):result["traits"]=dict(queen.TRAITS)
+    if tab in ("dialogue","settings"):
+        result["dialogue"]=rd.snapshot(c)
+    if tab=="memory":
+        result["counts"]=dict(c.execute("SELECT status,COUNT(*) FROM queen_facts GROUP BY status"))
+        result["memory_count"]=c.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+        result["facts"]=[dict(r) for r in c.execute("SELECT category,key,value,status,created FROM queen_facts WHERE status IN ('active','conflict') ORDER BY id DESC LIMIT 50")]
+        result["memories"]=[dict(r) for r in c.execute("SELECT substr(content,1,400) content,created FROM memories ORDER BY id DESC LIMIT 20")]
+    if tab=="goals":
+        result["facts"]=[dict(r) for r in c.execute("SELECT category,key,value,status,created FROM queen_facts WHERE category IN ('task','goal','project') AND status IN ('active','completed','conflict') ORDER BY id DESC LIMIT 50")]
+    if tab in ("agents","skills"):
+        result["roles"]=composer.AGENTS if tab=="agents" else composer.SKILLS
+        result["selected"]=agent if tab=="agents" else skill
+        column="agent" if tab=="agents" else "skill"
+        result["usage"]=dict(c.execute(f"SELECT {column},COUNT(*) FROM queen_events GROUP BY {column}"))
+    if tab=="development":
+        result["reflection"]=personality.reflection_stats(c,agent,skill)
+        result["dialogue"]=rd.snapshot(c)
+        result["versions"]=[dict(r) for r in c.execute("SELECT version,created FROM queen_versions ORDER BY created,version")]
+        result["events"]=[dict(r) for r in c.execute("SELECT kind,mood,mode,agent,skill,created FROM queen_events ORDER BY rowid DESC LIMIT 30")]
+        result["daily"]=[dict(r) for r in c.execute("SELECT substr(created,1,10) day,COUNT(*) total,SUM(kind='done') completed FROM queen_events GROUP BY day ORDER BY day DESC LIMIT 14")][::-1]
+        result["strategies"]=[dict(r) for r in c.execute("SELECT code,status FROM queen_strategies ORDER BY code")]
+    return result
