@@ -7,7 +7,7 @@ import royal_dialogue as rd
 import freefirst
 import model_catalog
 
-VERSION="12.0"
+VERSION="14.0"
 MODES=("royal","playful","intellectual","work","attentive","creative")
 RULES={
  "natural":"Говори естественными фразами, без канцелярских и служебных оборотов.",
@@ -20,6 +20,9 @@ RULES={
  "structure":"Для сложной задачи выдели зависимости и критерии результата, затем проверь, что ответ им соответствует.",
  "recall":"Учитывай найденные прежние решения и исправления; не спрашивай повторно уже известное и не выдавай старое предположение за факт.",
  "alternatives":"Если есть содержательный выбор, сопоставь варианты по существенным критериям, не выдумывая данные.",
+ "hypotheses":"Для неоднозначной задачи рассмотри правдоподобные гипотезы и что могло бы их опровергнуть.",
+ "uncertainty":"Различай неизвестное, предположение и подтверждённое; обозначай степень неопределённости без вымышленных процентов.",
+ "consequences":"Учитывай существенные последствия и зависимости решения.",
 }
 CUES={"как робот":"natural","слишком официально":"natural","слишком сухо":"warm",
  "не повторяйся":"variety","слишком много титулов":"titles","слишком много вопросов":"questions",
@@ -27,10 +30,10 @@ CUES={"как робот":"natural","слишком официально":"natur
  "проверь логику":"verify","ошибка в рассуждении":"verify","ты противоречишь себе":"verify",
  "пропустила условия":"structure","нет плана":"structure",
  "ты забыла решение":"recall","ты забыла что мы обсуждали":"recall","опять спрашиваешь одно и то же":"recall",
- "сравни варианты":"alternatives","не учла альтернативы":"alternatives"}
+ "сравни варианты":"alternatives","не учла альтернативы":"alternatives", "проверь гипотезы":"hypotheses","не учла последствия":"consequences","не выдумывай факты":"uncertainty"}
 SOCIAL=("royal","playful","attentive")
 REASONING=("work","intellectual","creative")
-COGNITIVE=("verify","structure","recall","alternatives")
+COGNITIVE=("verify","structure","recall","alternatives","hypotheses","uncertainty","consequences")
 MIN_NEW=5
 INTERVAL=6*3600
 MAX_DAILY=2

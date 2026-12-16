@@ -8,6 +8,7 @@ import royal_bond
 import royal_dashboard
 import royal_growth
 import royal_initiative
+import royal_intelligence
 import living_memory
 import hashlib
 import json
@@ -41,6 +42,7 @@ def read(c,tab,agent="",skill="",days=30):
         data["growth"]=royal_growth.snapshot(c)
         data["initiative"]=royal_initiative.snapshot(c)
         data["memory_health"]=living_memory.health(c)
+        data["intelligence"]=royal_intelligence.snapshot(c)
         return data
     if tab=="tools":
         data=read(c,"agents",agent,skill,days)

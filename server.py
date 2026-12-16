@@ -25,6 +25,7 @@ import royal_bond
 import royal_voice
 import royal_growth
 import royal_initiative
+import royal_intelligence
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -70,6 +71,7 @@ def init():
         royal_voice.init(c)
         royal_growth.init(c)
         royal_initiative.init(c)
+        royal_intelligence.init(c)
 
 def config():
     with db() as c:
@@ -420,6 +422,7 @@ def main():
     with db() as c:
         chatflow.recover(c)
         royal_growth.recover(c)
+        royal_intelligence.recover(c)
     try:
         chatflow.backup(sys.modules[__name__])
     except Exception:
@@ -439,7 +442,8 @@ def main():
         while True:
             time.sleep(60)
             try:
-                royal_growth.run_once(sys.modules[__name__])
+                if not royal_growth.run_once(sys.modules[__name__]):
+                    royal_intelligence.run_once(sys.modules[__name__])
             except Exception:
                 logging.exception('Automatic growth scheduler failed')
     threading.Thread(target=growth_loop,daemon=True).start()
