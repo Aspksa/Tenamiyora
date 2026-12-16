@@ -45,10 +45,10 @@ CANONICAL.update(royal_appearance.ANSWERS)
 def canon(text):
     s=text.strip(" ,.!?")
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|прекрасная|симпатичная)|красивая ли ты)",s):return "beauty"
-    if re.fullmatch(r"сколько у тебя хвостов",s):return "tail_count"
+    if re.fullmatch(r"(?:а )?(?:сколько у тебя хвостов|сколько хвостов у тебя|назови число своих хвостов)",s):return "tail_count"
     if re.fullmatch(r"как тебя зовут",s):return "name"
-    if re.fullmatch(r"(?:как ты выглядишь|опиши себя|опиши свою внешность|какая у тебя внешность)",s):return "appearance_full"
-    if re.fullmatch(r"(?:какого цвета (?:твои|у тебя) глаза|какие у тебя глаза|какие твои глаза)",s):return "eye_color"
+    if re.fullmatch(r"(?:как ты выглядишь|опиши себя|опиши свою внешность|какая у тебя внешность)(?:[, ]+(?:подробно|целиком))?",s):return "appearance_full"
+    if re.fullmatch(r"(?:а )?(?:какого цвета (?:твои|у тебя) глаза|какие у тебя глаза|какие твои глаза|какой у тебя цвет глаз|цвет твоих глаз)",s):return "eye_color"
     if re.fullmatch(r"(?:какого цвета (?:твои|у тебя) волосы|какие у тебя волосы|какие твои волосы)",s):return "hair"
     if re.fullmatch(r"(?:какие у тебя ушки|как выглядят твои ушки|какого цвета твои ушки)",s):return "ears_look"
     if re.fullmatch(r"(?:какие у тебя хвосты|как выглядят твои хвосты|какого цвета твои хвосты)",s):return "tails_look"
@@ -56,17 +56,47 @@ def canon(text):
     if re.fullmatch(r"(?:какие у тебя украшения|какие украшения ты носишь)",s):return "jewelry"
     return None
 
+# Match properties next to the explicit subject, not a color elsewhere in the
+# scene (a dress, another character, lighting) or a conditional/negated statement.
+_EYES = r"голуб\w*|син\w*|зелен\w*|кар\w*|сер\w*|фиолетов\w*|красн\w*|черн\w*"
+_HAIR = r"черн\w*|рыж\w*|каштанов\w*|рус\w*|темн\w*|фиолетов\w*|син\w*"
+_WRONG_TAILS = (r"(?!20\b)[0-9]{1,3}|(?:ноль|один|два|две|три|четыре|пять|шесть|семь|восемь|"
+                r"девять|десять|одиннадцать|двенадцать|тринадцать|четырнадцать|пятнадцать|"
+                r"шестнадцать|семнадцать|восемнадцать|девятнадцать|тридцать|сорок|пятьдесят|сто)")
+_CANON_NEGATED = re.compile(r"\b(?:не|нет|если|будь|могли бы|были бы|казал\w*|выглядел\w*|у тебя|у нее|у него)\b")
+_METAPHOR = re.compile(r"(?i)(?:не\s+рука\s*[-—–,]\s*то,\s*что\s+у\s+меня\s+вместо|"
+                       r"(?:вместо\s+(?:руки|ладони)|(?:рука|ладонь)\s*[—–-]\s*(?:это\s+)?)"
+                       r"\s*(?:только\s+)?(?:слово|слова|текст)|"
+                       r"кладу\s+(?:вам\s+|тебе\s+)?(?:в\s+(?:вашу\s+|твою\s+)?ладонь\s+)?(?:слово|слова|текст))")
+
+
 def canon_mismatch(text,kind):
-    # Only detect explicit, unambiguous contradictions to the established visual canon.
-    s=text.casefold().replace("ё","е")
-    if kind=="eye_color" and not re.search(r"янтар|золот",s):
-        return bool(re.fullmatch(r"(?:у меня\s+)?(?:глаза\s+)?(?:голубые|синие|зеленые|карие|серые|фиолетовые)(?:\s+глаза)?(?:[, ]+хозяин)?[.! ]*",s.strip()))
-    if kind=="tail_count" and not re.search(r"\b20\b|двадцать",s):
-        return bool(re.fullmatch(r"(?:у меня\s+)?(?:[0-9]{1,3}|девять|десять|двенадцать|пять|шесть|семь|восемь|один|три|четыре)(?:\s+хвост(?:ов|а)?)?(?:[, ]+хозяин)?[.! ]*",s.strip()))
+    if kind not in ("appearance_full","eye_color","hair","tail_count","tails_look"):return False
+    s=text.casefold().replace("ё","е").replace("**","").replace("__","")
+    for clause in re.split(r"[.!?;\n]+",s):
+        part=clause.strip(" *–—-")
+        if _CANON_NEGATED.search(part):continue
+        for key, noun, poss, bad in (
+            ("eye_color","глаза","мои",_EYES),("hair","волосы","мои",_HAIR),
+        ):
+            if kind not in (key,"appearance_full"):continue
+            if (re.match(rf"^(?:(?:у меня|{poss})\s+)?(?:{noun}\s*[-—–,:]?\s*(?:цвета\s+)?(?:{bad})|(?:{bad})\s+{noun})\b",part)
+                or (kind==key and re.match(rf"^(?:{bad})(?:\s*[,—–-]|$)",part))):
+                return True
+        if kind in ("tail_count","tails_look","appearance_full"):
+            # Don't mistake «двадцать три» for a nearby standalone count of three.
+            prefix=r"(?:(?:у меня|мои)\s+)?"
+            count=rf"(?:{_WRONG_TAILS}|двадцать\s+(?:один|два|три|четыре|пять|шесть|семь|восемь|девять))"
+            if (re.match(rf"^{prefix}(?:хвост(?:ов|а|ы)?\s*[-—–,:]?\s*{count}\b|{count}\s+(?:(?:пушистых|белых|золотистых|кремовых)\s+){{0,3}}хвост(?:ов|а|ы)?\b)",part)
+                or (kind=="tail_count" and re.match(rf"^{count}(?:\s*[,—–-]|$)",part))):
+                return True
     return False
 
+
 def repair(text,kind,answer_id=0,address="вы",source=""):
-    if not kind or (not DRIFT.search(text) and not canon_mismatch(text,kind)) or BOUNDARY.search(text):
+    if not kind or BOUNDARY.search(text):
+        return text,False
+    if not (DRIFT.search(text) or canon_mismatch(text,kind) or (kind in ("hand","hold","offer") and _METAPHOR.search(text))):
         return text,False
     forms=CANONICAL.get(kind) or next((forms for name,_,forms in PATTERNS if name==kind),None)
     if not forms:return text,False
@@ -88,4 +118,9 @@ def repair(text,kind,answer_id=0,address="вы",source=""):
         elif "в мою ладонь" in source or "на мою ладонь" in source:line="*Кладу свою ладонь в вашу.*"
     if address=="ты":
         line=line.replace("вашу","твою").replace("вашей","твоей").replace("вам","тебе").replace("вас","тебя")
-    return line+"\n\nВот, хозяин.",True
+    # The stage direction itself answers the request. Don't append a canned
+    # phrase across unrelated gestures or assert any physical execution.
+    if kind=="hand":
+        reply=("Пожалуйста, хозяин.", "Вот моя рука, хозяин.")[index % 2]
+        return line+"\n\n"+reply,True
+    return line,True

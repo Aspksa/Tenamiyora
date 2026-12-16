@@ -55,11 +55,29 @@ def current(c,now=None):
         r.update(active=0,pose="",gesture="")
     return r
 
+# Restricted grammar: the owner narrates a known action toward the character.
+# A question, a negation, or a mixed work request must not be reinterpreted.
+_SOFT = r"(?:(?:осторожно|бережно|нежно|мягко|тихо|слегка|медленно)\s+)"
+_NARRATION = re.compile(
+    r"(?:я\s+)?" + _SOFT +
+    r"?(?:(?:взял|пожал|сжал|отпустил|придержал)\s+"
+    r"(?:(?:твою\s+)?(?:(?:правую|левую)\s+)?(?:руку|ладонь)|"
+    r"тебя\s+за\s+(?:(?:правую|левую)\s+)?(?:руку|ладонь))|"
+    r"погладил\s+(?:твои\s+ушки|тебя\s+по\s+(?:голове|руке))|"
+    r"(?:улыбнулся|поклонился|кивнул)\s+тебе|посмотрел\s+тебе\s+в\s+глаза|"
+    r"сел\s+рядом\s+с\s+тобой|протянул\s+тебе\s+(?:(?:правую|левую|свою)\s+)?(?:руку|ладонь))"
+)
+_UNQUALIFIED = re.compile(r"(?:я\s+)?" + _SOFT + r"?(?:взял|пожал|сжал|отпустил|придержал)\s+(?:(?:правую|левую)\s+)?(?:руку|ладонь)")
+
+
 def followup(c,prompt):
-    """Conservative narration by the owner, only inside an active fictional scene."""
-    if not current(c)["active"]:return False
-    s=" ".join(prompt.casefold().replace("ё","е").split()).strip(" .!?")
-    return bool(re.fullmatch(r"(?:я\s+)?(?:взял\s+твою\s+руку|взял\s+тебя\s+за\s+руку|пожал\s+твою\s+руку|погладил\s+твои\s+ушки|погладил\s+тебя\s+по\s+голове|улыбнулся\s+тебе|посмотрел\s+тебе\s+в\s+глаза|сел\s+рядом\s+с\s+тобой|поклонился\s+тебе|протянул\s+тебе\s+руку)",s))
+    """Recognize first-person stage narration without using it as a real fact."""
+    state=current(c)
+    if not state["active"] or "?" in prompt:return False
+    s=" ".join(prompt.casefold().replace("ё","е").split()).strip(" .!").strip("* ").strip(" .!")
+    if _UNQUALIFIED.fullmatch(s) and not re.search(r"\b(?:твою|тебя)\b",s):
+        return state["gesture"] in ("протянула руку","предложила руку","держит руку")
+    return bool(_NARRATION.fullmatch(s))
 
 def domain(prompt,policy,kind=None):
     mode=policy.get("mode","royal")
@@ -121,7 +139,7 @@ def context(c,prompt,policy,kind=None):
         return "\nХудожественные эпизоды в истории — вымышленные события; не используй их как реальные сведения о хозяине или выполненной работе." if space=="work" else ""
     s=current(c)
     data={k:s[k] for k in ("pose","gesture","mood","source_id")} if s["active"] else {}
-    return "\nХудожественная непрерывность (не реальные события): "+json.dumps(data,ensure_ascii=False)+". Учитывай только подтверждённые ремарки; не повторяй прежнюю позу вместо нового действия. Уважай завершение сцены и не переноси её в реальные задачи."
+    return "\nХудожественная непрерывность (не реальные события): "+json.dumps(data,ensure_ascii=False)+". Учитывай только подтверждённые ремарки и текущее действие собеседника; реагируй на него, не повторяя предыдущий жест вместо ответа. Уважай завершение сцены и не переноси её в реальные задачи."
 
 def topics(c):
     return [TOPICS[r[0]] for r in c.execute("SELECT s.topic FROM soul_interests s JOIN messages m ON m.id=s.source_id ORDER BY s.source_id DESC LIMIT 4") if r[0] in TOPICS]
