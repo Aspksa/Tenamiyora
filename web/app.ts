@@ -1,4 +1,4 @@
-type Message = {id:number;role:string;content:string;dialogue_mode?:string;initiative?:number;status?:string;error?:string;request_id?:string};
+type Message = {id:number;role:string;content:string;dialogue_mode?:string;initiative?:number;local_repair?:number;status?:string;error?:string;request_id?:string};
 type Memory = {id:number;content:string};
 type State = {embedding_model:string;update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
@@ -261,7 +261,7 @@ function messageCrown(){
 }
 function renderMessage(m:Message){
   const old=messageCache.get(m.id);
-  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative)return;
+  if(old&&old.content===m.content&&old.status===m.status&&old.error===m.error&&old.dialogue_mode===m.dialogue_mode&&old.initiative===m.initiative&&old.local_repair===m.local_repair)return;
   messageCache.set(m.id,m);
   let row=messageNodes.get(m.id);
   if(!row){
@@ -276,8 +276,8 @@ function renderMessage(m:Message){
   if(m.role==='assistant'&&m.content.trim()&&!old?.content.trim()&&(m.status==='running'||old?.status==='running'))body.classList.add('text-emerge');
   if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'){markdown(body as HTMLElement,m.content,m.status!=='running');}else body.textContent=m.content;}
   const error=row.lastElementChild!;
-  error.textContent=m.error||(m.initiative?'Начала разговор сама':'');
-  row.classList.toggle('initiative-message',!!m.initiative);
+  error.textContent=m.error||(m.local_repair?'Локальная художественная ремарка':m.initiative?'Начала разговор сама':'');
+  row.classList.toggle('initiative-message',!!m.initiative||!!m.local_repair);
   row.classList.toggle('generating',m.status==='running');
   if(m.role==='assistant'){row.dataset.dialogueMode=dialogueMode(m.dialogue_mode);row.dataset.answerStatus=m.status||'done';}
 }

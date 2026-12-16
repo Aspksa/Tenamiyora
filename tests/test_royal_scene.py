@@ -46,6 +46,19 @@ class SceneTests(unittest.TestCase):
         self.assertNotIn("нечего",text)
         self.assertIn("хозяин",text)
 
+    def test_canonical_repair_and_exact_action_details(self):
+        for prompt,word in (("Лисичка, ты красивая?","Королева"),("Сколько у тебя хвостов?","двадцать"),("Как тебя зовут?","Тэнамийора")):
+            answer,changed=v.repair_scene(prompt,"Я языковая модель, у меня нет тела.",{})
+            self.assertTrue(changed)
+            self.assertIn(word.lower(),answer.lower())
+        for prompt,word in (("Дай левую руку","левую"),("Пожми мою руку","Пожимаю"),("Прижми ушки","прижимаю"),("Сделай реверанс","реверанс")):
+            answer,changed=v.repair_scene(prompt,"У меня нет тела.",{})
+            self.assertTrue(changed)
+            self.assertIn(word,answer)
+        self.assertEqual(v.persona_question("Давай потанцуем"),"scene")
+        rows=[{"role":"user","content":"Обними меня"},{"role":"assistant","content":"Я не хочу. У меня нет тела."}]
+        self.assertEqual(v.focused_history(rows,"Дай руку",{}),rows)
+
     def test_legacy_repair_and_quality(self):
         with patch.object(server,"cloud",return_value={"choices":[{"message":{"content":"У меня нет рук."}}]}) as cloud:
             result=server.chat({"content":"Дай свою руку","allow_cloud":True})
@@ -65,6 +78,7 @@ class SceneTests(unittest.TestCase):
         with server.db() as c:
             row=chatflow.page(c)[-1]
             self.assertEqual(row["status"],"done")
+            self.assertEqual(row["local_repair"],1)
             self.assertIn("колено",row["content"])
             self.assertNotIn("нет тела",row["content"])
             self.assertEqual(c.execute("SELECT repaired FROM royal_voice_quality").fetchone()[0],1)

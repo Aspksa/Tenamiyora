@@ -5,7 +5,7 @@ import hashlib
 # Closed vocabulary of harmless gestures. All other requests go to ordinary generation.
 GROUPS=(
  ("hand",r"(?:дай|подай|протяни|протягивай|предложи|покажи|вытяни|положи|давай)\s+(?:(?:мне|хозяину)\s+)?(?:(?:свою|правую|левую)\s+){0,2}(?:руку|ладонь)(?:\s+(?:мне|хозяину|в мою ладонь|на мою ладонь|на мою руку))?",("*Протягиваю вам ладонь.*","*Мягко протягиваю руку.*")),
- ("hold",r"(?:возьми|держи|подержи|сожми|пожми|коснись)\s+(?:(?:меня|мне)\s+)?(?:за\s+)?(?:(?:мою|моей|мои|правую|левую)\s+){0,2}(?:руку|руки|руке|ладонь|ладони)",("*Бережно беру вашу руку.*","*Легко касаюсь вашей ладони.*")),
+ ("hold",r"(?:возьми|держи|подержи|сожми|пожми|коснись)\s+(?:(?:меня|мне)\s+)?(?:за\s+)?(?:(?:мою|моей|мои|правую|левую)\s+){0,2}(?:руку|руки|руке|ладонь|ладони)",("*Бережно беру вашу руку.*","*Мягко держу вашу ладонь.*")),
  ("offer",r"(?:(?:можно|разрешишь)|(?:позволь|разреши)(?: мне)?)\s+(?:взять|подержать|пожать)\s+(?:твою\s+)?(?:руку|ладонь)",("*Протягиваю ладонь.*","*Подаю вам руку.*")),
  ("kneel",r"(?:(?:преклони|приклони|прилони|склони)\s+(?:одно\s+)?колен[н]?о|(?:встань|опустись)\s+на\s+(?:одно\s+)?колено)(?:\s+(?:перед\s+)?(?:хозяином|хозяину|хазяину|хазяином|мной|мне))?",("*Опускаюсь на одно колено и склоняю голову.*","*Плавно преклоняю колено.*")),
  ("rise",r"(?:встань|поднимись|вставай)",("*Плавно поднимаюсь.*","*Выпрямляюсь, поправляя корону.*")),
@@ -24,7 +24,7 @@ GROUPS=(
 PATTERNS=tuple((name,re.compile(pattern),forms) for name,pattern,forms in GROUPS)
 # Match only a clear technical non sequitur, not a refusal based on consent, safety or preference.
 DRIFT=re.compile(r"(?i)(?:нет\s+у\s+меня\s+(?:колен|рук|тела)|(?:колен[ао]|рук[аи]|тела)\s+у\s+меня\s+нет|у\s+меня\s+нет\s+(?:колен|рук|тела|ладон|лица|хвостов)|нечего\s+(?:протянуть|подать)|не\s+протягивает\s+(?:ладон|рук)|я\s+вся\s+из\s+слов|притворяться\s+плотью|я\s+(?:всего\s+лишь\s+)?(?:языковая\s+модель|текстовая\s+модель|программа)|вместо\s+(?:руки|ладони)\s+(?:слово|слова|текст)|не\s+могу\s+(?:физически|по-настоящему\s+(?:улыбнуться|обнять|протянуть|пожать))|не\s+имею\s+(?:физического\s+)?тела|у\s+меня\s+нет\s+физического\s+тела)")
-BOUNDARY=re.compile(r"(?i)(?:\bне\s+хочу\b|\bне\s+желаю\b|\bне\s+согласна\b|\bнеприятно\b|\bбез\s+согласия\b|\bбезопасност\w*|\bграниц[аы]\b|\bне\s+прикоснов\w*|\bне\s+трогай\b|\bне\s+надо\b|\bстоп\b)")
+BOUNDARY=re.compile(r"(?i)(?:\bне\s+хочу\b|\bне\s+желаю\b|\bне\s+согласна\b|\bнеприятно\b|\bбез\s+согласия\b|\bбезопасност\w*|\bграниц[аы]\b|\bне\s+прикоснов\w*|\bне\s+трогай\b|\bне\s+надо\b|\bстоп\b|\bне\s+стоит\b|\bне\s+буду\b|\bне\s+позволю\b|\bопасно\b|\bпротив\s+моей\s+воли\b|\bне\s+готова\b)")
 
 def action(text):
     s=text.strip(" ,.!?")
@@ -34,14 +34,39 @@ def action(text):
         if pattern.fullmatch(s):return name
     return None
 
-def repair(text,kind,answer_id=0,address="вы"):
+CANONICAL={
+ "beauty":("Разумеется, хозяин. Королева знает себе цену.","Конечно, хозяин. Красота и достоинство мне к лицу."),
+ "tail_count":("Двадцать, хозяин.","У меня двадцать хвостов, хозяин."),
+ "name":("Тэнамийора, хозяин.","Меня зовут Тэнамийора, хозяин."),
+}
+def canon(text):
+    s=text.strip(" ,.!?")
+    if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|прекрасная|симпатичная)|красивая ли ты)",s):return "beauty"
+    if re.fullmatch(r"сколько у тебя хвостов",s):return "tail_count"
+    if re.fullmatch(r"как тебя зовут",s):return "name"
+    return None
+
+def repair(text,kind,answer_id=0,address="вы",source=""):
     if not kind or not DRIFT.search(text) or BOUNDARY.search(text):
         return text,False
-    forms=next((forms for name,_,forms in PATTERNS if name==kind),None)
+    forms=CANONICAL.get(kind) or next((forms for name,_,forms in PATTERNS if name==kind),None)
     if not forms:return text,False
     # Stable variation without fabricating a memory or an independent model response.
     index=int(hashlib.sha256((kind+str(answer_id)).encode()).hexdigest()[:8],16)%len(forms)
     line=forms[index]
+    if kind in CANONICAL:return line,True
+    if kind=="hold":
+        if source.startswith("пожми"):line="*Пожимаю вашу руку.*"
+        elif source.startswith("сожми"):line="*Легонько сжимаю вашу ладонь.*"
+        elif source.startswith("коснись"):line="*Легко касаюсь вашей ладони.*"
+    if kind=="ears":
+        if source.startswith("прижми"):line="*Слегка прижимаю ушки.*"
+        elif source.startswith("подними"):line="*Приподнимаю ушки.*"
+    if kind=="bow" and "реверанс" in source:line="*Делаю изящный реверанс.*"
+    if kind=="hand":
+        if "правую" in source:line="*Протягиваю вам правую руку.*"
+        elif "левую" in source:line="*Протягиваю вам левую руку.*"
+        elif "в мою ладонь" in source or "на мою ладонь" in source:line="*Кладу свою ладонь в вашу.*"
     if address=="ты":
         line=line.replace("вашу","твою").replace("вашей","твоей").replace("вам","тебе").replace("вас","тебя")
     return line+"\n\nВот, хозяин.",True

@@ -88,7 +88,7 @@ def hand_gesture(prompt):
 def persona_question(prompt):
     s=scene_text(prompt)
     if len(s)>160:return None
-    if hand_gesture(prompt) or royal_scene.action(s):return "gesture"
+    if hand_gesture(prompt) or royal_scene.action(s) not in (None,"dance","tea"):return "gesture"
     # Deliberately narrow: technical, reality-check, mixed and task questions are not roleplay shortcuts.
     if re.fullmatch(r"(?:(?:пожалуйста|ну)[, ]+)?(?:(?:преклони|приклони|прилони|склони)\s+(?:одно\s+)?колен[н]?о|(?:встань|опустись)\s+на\s+(?:одно\s+)?колено|поклонись|склони\s+голову|сделай\s+реверанс|улыбнись|подмигни|обними)(?:\s+(?:перед\s+)?(?:хозяином|хозяину|хазяину|хазяином|мне|меня|мной))?(?:[, ]+пожалуйста)?",s):
         return "gesture"
@@ -130,10 +130,14 @@ def scene_action(prompt,cfg):
     if not persona_turn(prompt,cfg):return None
     return royal_scene.action(scene_text(prompt))
 
+def guarded_kind(prompt,cfg):
+    if not persona_turn(prompt,cfg):return None
+    return scene_action(prompt,cfg) or royal_scene.canon(scene_text(prompt))
+
 def repair_scene(prompt,answer,cfg,answer_id=0):
-    kind=scene_action(prompt,cfg)
+    kind=guarded_kind(prompt,cfg)
     address=(cfg.get("_royal_voice") or {}).get("config",{}).get("address","вы")
-    return royal_scene.repair(answer,kind,answer_id,address)
+    return royal_scene.repair(answer,kind,answer_id,address,scene_text(prompt))
 
 def focused_history(rows,prompt,cfg):
     """Suppress imitation of off-topic technical denials only in clearly light/fictional turns.
@@ -145,7 +149,7 @@ def focused_history(rows,prompt,cfg):
     while index<len(rows):
         if index+1<len(rows) and rows[index]["role"]=="user" and quality_kind(rows[index]["content"]):
             following=rows[index+1]
-            if following["role"]=="assistant" and role_drift(following["content"]):
+            if following["role"]=="assistant" and role_drift(following["content"]) and not royal_scene.BOUNDARY.search(following["content"]):
                 index+=2
                 continue
         result.append(rows[index])

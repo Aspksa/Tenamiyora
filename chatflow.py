@@ -245,7 +245,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
     started=time.monotonic()
     repaired=False
     # Buffer only clearly classified short fictional gestures, so an off-topic refusal is not flashed before repair.
-    guarded=bool(royal_voice.scene_action(prompt,cfg))
+    guarded=bool(royal_voice.guarded_kind(prompt,cfg))
     try:
         messages=context(core,prompt,cfg,user_id)
         if CANCEL.is_set():
@@ -278,6 +278,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             with core.db() as c:
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
+                royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
             try:
                 with core.db() as c:
                     personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)
@@ -285,7 +286,6 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                     royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
                     royal_evolution.record(c,request_id,prompt,text,user_id,answer_id,status,cfg)
                     royal_bond.record(c,prompt,user_id,answer_id,status)
-                    royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:
@@ -370,7 +370,7 @@ def start(core,body):
         raise
 
 def page(c,before=None,limit=40):
-    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id"
+    query="SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id"
     if before is None:
         rows=c.execute(query+" ORDER BY m.id DESC LIMIT ?",(limit,)).fetchall()
     else:
@@ -445,7 +445,7 @@ def sync(core,body):
             rows=page(c)
         else:
             ids=[row[0] for row in changes]
-            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
+            rows=[dict(r) for r in c.execute("SELECT m.*,j.status,j.error,j.request_id,v.mode dialogue_mode,CASE WHEN i.message_id IS NOT NULL THEN 1 ELSE 0 END initiative,COALESCE(q.repaired,0) local_repair FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN royal_voice_turns v ON v.answer_id=m.id LEFT JOIN initiative_messages i ON i.message_id=m.id LEFT JOIN royal_voice_quality q ON q.answer_id=m.id WHERE m.id IN ("+",".join("?" for _ in ids)+") ORDER BY m.id",ids)] if ids else []
         cfg=dict(c.execute("SELECT key,value FROM settings"))
         response.update(reset=reset,messages=rows,configured=bool(cfg.get("api_key")),counts={name:c.execute("SELECT COUNT(*) FROM "+name).fetchone()[0] for name in ("messages","memories")})
         return response
