@@ -741,7 +741,7 @@ function renderQueen(data:QueenData){
       const labels:Record<string,string>={waiting:'Ожидание опыта',collecting:'Накопление наблюдений',running:'Анализ',applied:'Улучшение применено',no_free:'Нет подтверждённой бесплатной модели',no_change:'Без изменений',error:'Анализ остановлен',deferred:'Отложено',paused:'Пауза',interrupted:'Прервано',rejected:'Отклонено'};
       qLine(sec,g.enabled?labels[g.status]||g.status:'Пауза',g.active+' активных правил');
       if(g.domains){qLine(sec,'Общение',g.domains.dialogue);qLine(sec,'Логика и память',g.domains.reasoning);}
-      if(data.voice_quality){const q=data.voice_quality;qLine(sec,'Лишние технические пояснения (эвристика)',q.drift+' / '+q.total);}
+      if(data.voice_quality){const q=data.voice_quality;qLine(sec,'Лишние технические пояснения (эвристика)',q.drift+' / '+q.total);qLine(sec,'Локально исправлено сцен',q.repaired||0);}
       if(data.memory_health){const h=data.memory_health;qLine(sec,'Связи памяти',h.links);qLine(sec,'Неразрешённые противоречия',h.conflicts);}
       const line=qNode('div','','queen-growth-flow');for(const name of ['Опыт','Анализ','Проверка','Адаптация'])line.append(qNode('span',name));sec.append(line);
       const detail=qNode('details','','queen-chart-details');detail.append(qNode('summary','История и управление'));

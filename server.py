@@ -216,6 +216,7 @@ def chat(body):
             raise ValueError("Модель вернула пустой или неподдерживаемый ответ") from None
         with db() as c:
             user_id=c.execute("INSERT INTO messages(role,content) VALUES(?,?)",("user",prompt)).lastrowid
+            content,repaired=royal_voice.repair_scene(prompt,content,cfg,user_id+1)
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES(?,?)",("assistant",content)).lastrowid
             royal_voice.store(c,user_id,answer_id,cfg["_royal_voice"])
         try:
@@ -225,7 +226,7 @@ def chat(body):
                 royal_dialogue.record(c,"legacy-"+str(answer_id),prompt,content,user_id,answer_id,"done")
                 royal_evolution.record(c,"legacy-"+str(answer_id),prompt,content,user_id,answer_id,"done",cfg)
                 royal_bond.record(c,prompt,user_id,answer_id,"done")
-                royal_voice.record_quality(c,prompt,content,answer_id,"done",cfg)
+                royal_voice.record_quality(c,prompt,content,answer_id,"done",cfg,repaired)
         except Exception:
             logging.exception("Unable to record personality experience")
     return {"content":content}

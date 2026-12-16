@@ -7,8 +7,9 @@ import royal_evolution as evolution
 import royal_bond as bond
 import royal_growth as growth
 import royal_intelligence as intelligence
+import royal_scene
 
-VERSION="14.3"
+VERSION="15.0"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -29,6 +30,8 @@ def init(c):
     c.execute("""CREATE TABLE IF NOT EXISTS royal_voice_quality(
         answer_id INTEGER PRIMARY KEY,mode TEXT NOT NULL,kind TEXT NOT NULL,drift INTEGER NOT NULL,
         created TEXT DEFAULT CURRENT_TIMESTAMP)""")
+    cols={r[1] for r in c.execute("PRAGMA table_info(royal_voice_quality)")}
+    if "repaired" not in cols:c.execute("ALTER TABLE royal_voice_quality ADD COLUMN repaired INTEGER NOT NULL DEFAULT 0")
     c.execute("INSERT OR IGNORE INTO queen_versions(version) VALUES(?)",(VERSION,))
 
 def normalized(prompt):
@@ -85,7 +88,7 @@ def hand_gesture(prompt):
 def persona_question(prompt):
     s=scene_text(prompt)
     if len(s)>160:return None
-    if hand_gesture(prompt):return "gesture"
+    if hand_gesture(prompt) or royal_scene.action(s):return "gesture"
     # Deliberately narrow: technical, reality-check, mixed and task questions are not roleplay shortcuts.
     if re.fullmatch(r"(?:(?:пожалуйста|ну)[, ]+)?(?:(?:преклони|приклони|прилони|склони)\s+(?:одно\s+)?колен[н]?о|(?:встань|опустись)\s+на\s+(?:одно\s+)?колено|поклонись|склони\s+голову|сделай\s+реверанс|улыбнись|подмигни|обними)(?:\s+(?:перед\s+)?(?:хозяином|хозяину|хазяину|хазяином|мне|меня|мной))?(?:[, ]+пожалуйста)?",s):
         return "gesture"
@@ -115,13 +118,22 @@ def role_drift(answer):
     # Heuristic only: detect unsolicited technical self-denials in clearly fictional/light turns.
     return bool(re.search(r"(?i)(нет\s+у\s+меня\s+колен|колен[ао]\s+у\s+меня\s+нет|у\s+меня\s+нет\s+(?:колен|тела|рук|лица|хвостов)|без\s+тела|я\s+вся\s+из\s+слов|притворяться\s+плотью|абзацы\s+и\s+тишина|я\s+(?:всего\s+лишь\s+)?(?:языковая\s+модель|текстовая\s+модель|программа)|я\s+не\s+(?:человек|настоящая\s+королева)|не\s+могу\s+(?:физически|по-настоящему\s+(?:улыбнуться|обнять|протянуть|пожать))|нечего\s+(?:протянуть|подать)|не\s+протягивает\s+(?:ладон|рук)|нет\s+(?:у\s+меня\s+)?(?:рук|ладоней)\b|рук[аи]\s+у\s+меня\s+нет|не\s+рука\s*[-—–,]\s*то,\s+что\s+у\s+меня\s+вместо|вместо\s+(?:руки|ладони)\s+(?:слово|слова|текст))",answer))
 
-def record_quality(c,prompt,answer,answer_id,status,cfg):
+def record_quality(c,prompt,answer,answer_id,status,cfg,repaired=False):
     if status!="done" or not persona_turn(prompt,cfg):return
     kind=quality_kind(prompt)
     if not kind:return
     mode=(cfg.get("_royal_voice") or plan(c,prompt))["mode"]
-    c.execute("INSERT OR IGNORE INTO royal_voice_quality(answer_id,mode,kind,drift) VALUES(?,?,?,?)",(answer_id,mode,kind,int(role_drift(answer))))
+    c.execute("INSERT OR IGNORE INTO royal_voice_quality(answer_id,mode,kind,drift,repaired) VALUES(?,?,?,?,?)",(answer_id,mode,kind,int(repaired or role_drift(answer)),int(repaired)))
     c.execute("DELETE FROM royal_voice_quality WHERE answer_id IN (SELECT answer_id FROM royal_voice_quality ORDER BY answer_id DESC LIMIT -1 OFFSET 1000)")
+
+def scene_action(prompt,cfg):
+    if not persona_turn(prompt,cfg):return None
+    return royal_scene.action(scene_text(prompt))
+
+def repair_scene(prompt,answer,cfg,answer_id=0):
+    kind=scene_action(prompt,cfg)
+    address=(cfg.get("_royal_voice") or {}).get("config",{}).get("address","вы")
+    return royal_scene.repair(answer,kind,answer_id,address)
 
 def focused_history(rows,prompt,cfg):
     """Suppress imitation of off-topic technical denials only in clearly light/fictional turns.
@@ -298,6 +310,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Используй короткую художественную ремарку курсивом и реплику по смыслу. Выполни именно запрошенный жест в воображаемой сцене, не заменяй его метафорой, другим жестом или обещанием быть рядом. Не пересказывай прежний буквальный отказ.")
         if hand_gesture(prompt):
             rules.append("Рука и ладонь — части внешности персонажа. На просьбу дать руку естественный пример: *Протягиваю вам ладонь.* Вот, хозяин. Вариант интонации, не обязательная заготовка. Не заменяй ладонь словами.")
+    if scene_action(prompt,cfg):
+        rules.append("Текущий запрос — безобидное действие персонажа в воображаемой сцене. Описывай именно его, сохраняй уместные границы и добровольность. Не заменяй жест рассуждением о природе ИИ.")
     if act in ("appearance","character"):
         rules.append("Дай прямой ответ в пределах одной-двух естественных фраз. Например на вопрос о красоте: «Разумеется, хозяин. Неужели вы сомневались?» Это пример интонации, не заготовка для повторения. Не обесценивай вопрос, не говори, что красоту тебе создаёт хозяин, не описывай себя как абзацы или тишину. Не повторяй прежние неудачные ответы из истории. Не выдумывай неизвестные детали внешности как установленный канон.")
     if act in ("sharing","reflection","listen","good_news","reciprocal","opinion"):

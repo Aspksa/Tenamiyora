@@ -243,6 +243,9 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
     error=""
     last=0
     started=time.monotonic()
+    repaired=False
+    # Buffer only clearly classified short fictional gestures, so an off-topic refusal is not flashed before repair.
+    guarded=bool(royal_voice.scene_action(prompt,cfg))
     try:
         messages=context(core,prompt,cfg,user_id)
         if CANCEL.is_set():
@@ -251,7 +254,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             if CANCEL.is_set():
                 raise Stopped()
             text+=delta
-            if time.monotonic()-last>=0.12:
+            if not guarded and time.monotonic()-last>=0.12:
                 with core.db() as c:
                     c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 last=time.monotonic()
@@ -259,6 +262,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             raise Stopped()
         if not text.strip():
             raise ValueError("Модель вернула пустой ответ")
+        if guarded:text,repaired=royal_voice.repair_scene(prompt,text,cfg,answer_id)
     except Stopped:
         status="stopped"
         error="Генерация остановлена"
@@ -281,7 +285,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                     royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
                     royal_evolution.record(c,request_id,prompt,text,user_id,answer_id,status,cfg)
                     royal_bond.record(c,prompt,user_id,answer_id,status)
-                    royal_voice.record_quality(c,prompt,text,answer_id,status,cfg)
+                    royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:
