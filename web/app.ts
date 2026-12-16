@@ -129,7 +129,7 @@ function parseMarkdown(parent:HTMLElement,source:string,offset=0):MarkdownBlock[
 type MarkdownState={source:string;blocks:MarkdownBlock[]};
 const liveMarkdown=new WeakMap<HTMLElement,MarkdownState>();
 const markdownCache=new Map<string,HTMLElement>();
-const MARKDOWN_CACHE_LIMIT=64, MARKDOWN_CACHE_CHARS=350000;
+const MARKDOWN_CACHE_LIMIT=40, MARKDOWN_CACHE_CHARS=220000;
 let markdownCacheChars=0;
 function stableBlockCount(blockCount:number,appendOnly:boolean){
   // The last two blocks may change type (e.g. a table header or incomplete list).
@@ -200,12 +200,18 @@ let updating=false,lastDraw=-1;
 let pollTimer:ReturnType<typeof setTimeout>|undefined,polling=false,pollAgain=false,quietPolls=0,failedPolls=0;
 const messages=el('messages');
 type ScrollAnchor={node:Element|null;row:Element|null;blockIndex:number;offset:number;rowOffset:number;top:number;follow:boolean};
+function firstVisible(children:HTMLCollection,top:number):Element|null{
+  // Message rows and top-level Markdown blocks are vertically ordered.
+  let lo=0,hi=children.length;
+  while(lo<hi){const mid=(lo+hi)>>>1;if(children[mid].getBoundingClientRect().bottom>top+1)hi=mid;else lo=mid+1;}
+  return children[lo]||null;
+}
 function captureScroll(followBottom=true):ScrollAnchor{
   const top=messages.scrollTop, rect=messages.getBoundingClientRect();
   const follow=followBottom&&!historyMode&&!smoothInProgress()&&nearBottom(messages.scrollHeight,top,messages.clientHeight);
-  const row=Array.from(messages.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||null;
+  const row=firstVisible(messages.children,rect.top);
   const body=row?.firstElementChild;
-  const node=body?Array.from(body.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||row:row;
+  const node=body?firstVisible(body.children,rect.top)||row:row;
   return {node,row,blockIndex:body&&node?Array.from(body.children).indexOf(node):-1,offset:node?node.getBoundingClientRect().top-rect.top:0,rowOffset:row?row.getBoundingClientRect().top-rect.top:0,top,follow};
 }
 function restoreScroll(anchor:ScrollAnchor){
@@ -401,7 +407,8 @@ function setupPrecision(){
     const anchor=captureScroll();layout=normalizeLayout({...layout,...patch});apply();restoreScroll(anchor);
   }
   apply(false);
-  const measure=()=>{const gutter=messages.offsetWidth-messages.clientWidth;chat.style.setProperty('--chat-gutter',Math.max(0,gutter)+'px');};
+  let lastGutter=-1;
+  const measure=()=>{const gutter=Math.max(0,messages.offsetWidth-messages.clientWidth);if(gutter!==lastGutter){lastGutter=gutter;chat.style.setProperty('--chat-gutter',gutter+'px');}};
   const observer=new ResizeObserver(measure);observer.observe(messages);measure();
   width.oninput=()=>change({width:Number(width.value)});
   position.oninput=()=>change({position:Number(position.value)});
@@ -496,11 +503,24 @@ async function stopAnswer(){
   catch(e){notice(e);stopping=false;syncSend();}
 }
 const accepts:Record<string,string>={document:'.txt,.md,.csv,.json,.xml,.log,.py,.ts,.js,.css,.html,.yaml,.yml,.docx,.pdf,.xlsx,.pptx,.doc',image:'.png,.jpg,.jpeg,.webp',audio:'.mp3,.wav,.ogg,.m4a,.flac,.aac,.webm',video:'.mp4,.mov,.mkv,.avi,.m4v'};
+let composerFrame=0;
+function composerHeight(content:number,viewport:number,minimum=36,maximum=220){
+  return Math.max(minimum,Math.min(content,maximum,Math.floor(viewport*.32)));
+}
 function resizeComposer(){
-  const input=el<HTMLTextAreaElement>('prompt'),anchor=captureScroll();
-  input.style.height='auto';
-  input.style.height=Math.min(input.scrollHeight,Math.min(240,window.innerHeight*.32))+'px';
-  restoreScroll(anchor);
+  if(composerFrame){cancelAnimationFrame(composerFrame);composerFrame=0;}
+  const input=el<HTMLTextAreaElement>('prompt'),anchor=captureScroll(),previous=input.offsetHeight,scroll=input.scrollTop;
+  const css=getComputedStyle(input),minimum=parseFloat(css.minHeight)||36;
+  const viewport=window.visualViewport?.height||document.documentElement.clientHeight||window.innerHeight;
+  input.style.height='0px';
+  const content=input.scrollHeight, target=composerHeight(content,viewport,minimum);
+  input.style.height=target+'px';
+  input.scrollTop=scroll;
+  if(previous!==input.offsetHeight)restoreScroll(anchor);
+  else updateJump();
+}
+function scheduleComposerResize(){
+  if(!composerFrame)composerFrame=requestAnimationFrame(()=>{composerFrame=0;resizeComposer();});
 }
 function renderAttachments(){
   const list=el('attachment-list'),anchor=captureScroll();list.replaceChildren();list.hidden=!attachments.length;
@@ -533,7 +553,14 @@ async function addFiles(files:File[]){
 }
 function setupComposer(){
   const prompt=el<HTMLTextAreaElement>('prompt');
-  prompt.addEventListener('input',resizeComposer);window.addEventListener('resize',resizeComposer);resizeComposer();
+  prompt.addEventListener('input',scheduleComposerResize);
+  window.addEventListener('resize',scheduleComposerResize,{passive:true});
+  window.visualViewport?.addEventListener('resize',scheduleComposerResize,{passive:true});
+  let previousWidth=0;
+  const editorObserver=new ResizeObserver(()=>{const w=prompt.clientWidth;if(w!==previousWidth){previousWidth=w;scheduleComposerResize();}});
+  editorObserver.observe(prompt);resizeComposer();
+  const updateMotion=()=>document.body.classList.toggle('page-idle',document.hidden);
+  document.addEventListener('visibilitychange',updateMotion);updateMotion();
   const names=['attach','skill','agent'];
   function closeMenus(except=''){for(const name of names){const open=name===except;el(name+'-menu').hidden=!open;el(name+'-toggle').setAttribute('aria-expanded',String(open));}}
   for(const name of names)el(name+'-toggle').onclick=()=>closeMenus(el(name+'-menu').hidden?name:'');

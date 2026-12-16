@@ -46,3 +46,19 @@ test('list markers distinguish depth, ordering and continuations',()=>{
   assert.equal(mark('  - подпункт').ordered,false);
   assert.equal(mark('обычный текст'),null);
 });
+
+test('composer height is bounded and keeps compact minimum',()=>{
+  const height=helper('composerHeight','function resizeComposer');
+  assert.equal(height(20,900),36);
+  assert.equal(height(100,900),100);
+  assert.equal(height(900,900),220);
+  assert.equal(height(900,400),128);
+});
+test('visible row search is logarithmic',()=>{
+  const first=helper('firstVisible','function captureScroll');
+  let reads=0;
+  const rows=Array.from({length:160},(_,i)=>({id:i,getBoundingClientRect(){reads++;return {bottom:(i+1)*20};}}));
+  assert.equal(first(rows,1200).id,60);
+  assert.ok(reads<=8);
+  assert.equal(first([],0),null);
+});

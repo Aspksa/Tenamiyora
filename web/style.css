@@ -380,3 +380,58 @@ body.chat-focus #chat-divider { display:none; }
 @media (min-width:3840px) { .chat { --reading-max:1200px; } }
 @media (min-width:6400px) { .chat { --reading-max:1440px; } }
 @media (prefers-reduced-motion:reduce) { #chat-divider::after { transition:none; } }
+
+/* Fluid Chat 3.0 — compact composer, independent viewport and stable reading grid. */
+html { height:100%; overflow:hidden; }
+body { height:100dvh; min-height:0; overflow:hidden; }
+main { height:calc(100dvh - 66px); min-height:0; grid-template-rows:minmax(0,1fr); overflow:hidden; }
+.atlas,.chat { min-height:0; min-width:0; }
+.chat { height:100%; gap:5px; padding-block:8px 12px; }
+.chat-reading { flex:1 1 0; min-height:0; }
+#messages { flex:1 1 0; min-height:0; max-height:none; height:auto; overflow-y:auto; overflow-x:hidden; scrollbar-gutter:stable; scrollbar-width:thin; scrollbar-color:#a98a48 transparent; }
+#chat-form { flex:0 0 auto; margin-block:0; padding:7px 9px 6px; gap:3px; border:1px solid #554321; border-radius:20px; box-shadow:none; background:#0d0c0a; }
+#chat-form:focus-within { border-color:#90703a; box-shadow:0 0 12px #d4af570b; }
+#prompt { min-height:36px; max-height:min(220px,32dvh); padding:7px 7px 3px; font-size:clamp(15px,1vw,17px); line-height:1.55; caret-color:var(--gold); scrollbar-width:thin; scrollbar-color:#8f713a transparent; overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; resize:none; transition:none; }
+#prompt::placeholder { color:#a59b87; }
+.composer-toolbar,.composer-tools,.composer-actions { gap:5px; }
+.composer-icon,#send { width:34px;height:34px;min-width:34px;padding:7px;border-radius:11px; }
+#send { border-radius:50%;border:1px solid #d4af57; background:#d4af57; color:#080704; }
+#send:not(:disabled):hover { background:#e8c674; }
+.composer-icon svg,#send svg { width:20px;height:20px;display:block; }
+#send:disabled { opacity:.45; }
+#notice { margin:0; max-height:3em; overflow-y:auto; }
+#attachment-list { max-height:min(90px,18dvh); }
+#messages::-webkit-scrollbar,#prompt::-webkit-scrollbar { width:4px;height:4px; }
+#messages::-webkit-scrollbar-track,#prompt::-webkit-scrollbar-track { background:transparent; }
+#messages::-webkit-scrollbar-thumb,#prompt::-webkit-scrollbar-thumb { background:#a98a48; border-radius:5px; }
+@supports selector(::-webkit-scrollbar) {
+  #messages,#prompt { scrollbar-width:auto;scrollbar-color:auto; }
+}
+.msg,.msg.assistant > div { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.msg.assistant .table-scroll,.msg.assistant pre { max-width:100%; overflow-x:auto; }
+.msg.assistant img { max-width:100%; height:auto; }
+.composer-pop { max-width:min(240px,calc(100vw - 90px)); max-height:min(260px,42dvh); overflow:auto; }
+.layout-tools { min-width:0; }
+.history-controls { min-height:34px; }
+.page-idle .orbit { animation-play-state:paused; }
+body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
+@media (max-width:900px) {
+  main { height:calc(100dvh - 66px); grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(65px,min(22dvh,170px)) minmax(0,1fr); }
+  .atlas { min-height:0; padding:5px; overflow:hidden; }
+  #soul { width:auto; height:100%; max-height:160px; max-width:100%; margin:auto; }
+  .chat { min-height:0;height:100%;padding:5px 8px 8px; }
+  body.chat-focus main { grid-template-rows:minmax(0,1fr); height:100dvh; }
+}
+@media (max-width:900px) and (max-height:430px) {
+  main { grid-template-rows:minmax(0,1fr); }
+  .atlas { display:none; }
+}
+@container (max-width:520px) {
+  #chat-form { padding:5px 7px; border-radius:17px; }
+  #prompt { font-size:15px; }
+  .composer-toolbar,.composer-tools,.composer-actions { gap:3px; }
+}
+@media (min-width:2560px) { .composer-icon,#send { width:38px;height:38px;min-width:38px; } .composer-icon svg,#send svg { width:22px;height:22px; } }
+@media (min-width:3840px) { #prompt { font-size:18px; } }
+@media (min-width:6400px) { #prompt { font-size:20px; } }
+@media (prefers-reduced-motion:reduce) { #chat-form,#prompt,#send,.composer-icon { animation:none!important; transition:none!important; } }
