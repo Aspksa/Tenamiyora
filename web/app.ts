@@ -551,6 +551,29 @@ async function addFiles(files:File[]){
   }catch(e){notice(e);}
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
+type QueenSnapshot={mood:string;intensity:number;turns:number;facts:Record<string,number>;open_tasks:unknown[]};
+let queenLoading=false;
+async function loadQueen(){
+  if(queenLoading)return;
+  queenLoading=true;
+  const refresh=el<HTMLButtonElement>('queen-refresh');refresh.disabled=true;
+  el('queen-status').textContent='Загрузка состояния…';
+  el('queen-details').hidden=true;
+  try{
+    const result=await api<{name:string;version:string;queen:QueenSnapshot}>('personality/status',{});
+    const q=result.queen;
+    const moods:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
+    el('queen-name').textContent=result.name;
+    el('queen-mood').textContent=moods[q.mood]||'Не определено';
+    el<HTMLProgressElement>('queen-intensity').value=Math.max(0,Math.min(100,q.intensity));
+    el('queen-turns').textContent=String(q.turns);
+    el('queen-memories').textContent=String(q.facts.active||0);
+    el('queen-tasks').textContent=String(q.open_tasks.length);
+    el('queen-details').hidden=false;
+    el('queen-status').textContent='Личность '+result.version;
+  }catch{el('queen-status').textContent='Не удалось загрузить состояние. Повторите попытку.';}
+  finally{queenLoading=false;refresh.disabled=false;}
+}
 function setupComposer(){
   const prompt=el<HTMLTextAreaElement>('prompt');
   prompt.addEventListener('input',scheduleComposerResize);
@@ -561,9 +584,10 @@ function setupComposer(){
   editorObserver.observe(prompt);resizeComposer();
   const updateMotion=()=>document.body.classList.toggle('page-idle',document.hidden);
   document.addEventListener('visibilitychange',updateMotion);updateMotion();
-  const names=['attach','skill','agent'];
+  const names=['attach','skill','agent','queen'];
   function closeMenus(except=''){for(const name of names){const open=name===except;el(name+'-menu').hidden=!open;el(name+'-toggle').setAttribute('aria-expanded',String(open));}}
-  for(const name of names)el(name+'-toggle').onclick=()=>closeMenus(el(name+'-menu').hidden?name:'');
+  for(const name of names)el(name+'-toggle').onclick=()=>{const open=el(name+'-menu').hidden;closeMenus(open?name:'');if(open&&name==='queen')void loadQueen();};
+  el('queen-refresh').onclick=()=>void loadQueen();
   document.addEventListener('click',event=>{if(!(event.target as Element).closest('.composer-menu-wrap'))closeMenus();});
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMenus();});
   const file=el<HTMLInputElement>('attach-input');
