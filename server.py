@@ -8,6 +8,9 @@ import threading
 import urllib.request
 import urllib.error
 import webbrowser
+import subprocess
+import sys
+import updater
 from pathlib import Path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +20,7 @@ DATA = Path(os.environ.get("TENAMIYORA_DATA", str(Path(os.environ.get("LOCALAPPD
 API = "https://foundation-models.api.cloud.ru/v1"
 CHAT_LOCK = threading.Lock()
 TOKEN = secrets.token_urlsafe(32)
+UPDATE_LOCK = threading.Lock()
 
 @contextmanager
 def db():
@@ -60,7 +64,7 @@ def state():
         messages = [dict(r) for r in c.execute("SELECT * FROM (SELECT * FROM messages ORDER BY id DESC LIMIT 100) ORDER BY id")]
         memories = [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY id DESC LIMIT 100")]
         counts = {t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("messages","memories")}
-    return {"configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
+    return {"update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
 
 def cloud(path, payload=None):
     cfg = config()
@@ -91,6 +95,8 @@ def chat(body):
     if body.get("allow_cloud") is not True:
         raise ValueError("Необходимо разрешить облачный запрос")
     with CHAT_LOCK:
+        if UPDATE_LOCK.locked():
+            raise ValueError("Выполняется обновление проекта")
         cfg = config()
         if not cfg.get("model"):
             raise ValueError("Выберите модель")
@@ -167,7 +173,27 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(size))
             if not isinstance(body,dict):
                 raise ValueError("JSON object required")
-            if self.path=="/api/settings":
+            if self.path=="/api/update/check":
+                result=updater.check(ROOT,DATA)
+            elif self.path=="/api/update/install":
+                if not UPDATE_LOCK.acquire(blocking=False):
+                    raise ValueError("Обновление уже выполняется")
+                try:
+                    if not CHAT_LOCK.acquire(blocking=False):
+                        raise ValueError("Дождитесь окончания ответа модели")
+                    try:
+                        self.server.prepared_update=updater.prepare(ROOT,DATA,str(body.get("commit","")))
+                    finally:
+                        CHAT_LOCK.release()
+                except Exception:
+                    UPDATE_LOCK.release()
+                    raise
+                try:
+                    self.send_json({"ok":True,"message":"Обновление подготовлено. Перезапуск…"})
+                finally:
+                    threading.Thread(target=self.server.shutdown,daemon=True).start()
+                return
+            elif self.path=="/api/settings":
                 save_config(body)
                 result={"ok":True}
             elif self.path=="/api/models":
@@ -218,8 +244,10 @@ def main():
         except Exception:
             print("Tenamiyora is already starting or running.")
         return
+    restart=False
     try:
         with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
+            server.prepared_update=None
             (DATA/"port").write_text(str(server.server_port))
             url=f"http://127.0.0.1:{server.server_port}"
             print("Tenamiyora:",url,flush=True)
@@ -228,9 +256,22 @@ def main():
                 server.serve_forever()
             except KeyboardInterrupt:
                 pass
+            prepared=server.prepared_update
+        if prepared is not None:
+            try:
+                backup=updater.apply(ROOT,DATA,prepared)
+                logging.info("Update installed; backup: %s",backup)
+                (DATA/"update-result.txt").write_text("Обновление установлено: "+prepared[1][:10],encoding="utf-8")
+            except Exception:
+                logging.exception("Update installation failed")
+                (DATA/"update-result.txt").write_text("Ошибка обновления. Подробности в tenamiyora.log",encoding="utf-8")
+            restart=True
     finally:
         (DATA/"port").unlink(missing_ok=True)
         lock.close()
+    if restart:
+        flags=subprocess.CREATE_NEW_CONSOLE if os.name=="nt" else 0
+        subprocess.Popen([sys.executable,"-u",str(ROOT/"server.py")],cwd=ROOT,creationflags=flags)
 
 if __name__=="__main__":
     main()

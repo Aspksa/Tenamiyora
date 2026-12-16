@@ -1,6 +1,6 @@
 type Message = {role:string;content:string};
 type Memory = {id:number;content:string};
-type State = {configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
+type State = {update_result:string;configured:boolean;model:string;messages:Message[];memories:Memory[];counts:{messages:number;memories:number}};
 const el = <T extends HTMLElement = HTMLElement>(id:string):T => document.getElementById(id) as T;
 let token = '';
 let current:State;
@@ -57,7 +57,42 @@ async function guarded(button:HTMLButtonElement,action:()=>Promise<void>,target=
 async function start(){
   token=(await api<{token:string}>('session')).token;
   await refresh();
-  el('settings').onclick=()=>{model.value=current.model;key.value='';notice('','settings-notice');dialog.showModal();};
+  function tab(update:boolean){
+    el('cloud-panel').hidden=update;
+    el('update-panel').hidden=!update;
+    el('cloud-tab').setAttribute('aria-pressed',String(!update));
+    el('update-tab').setAttribute('aria-pressed',String(update));
+  }
+  let pendingCommit='';
+  let busy=false;
+  const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
+  el('cloud-tab').onclick=()=>tab(false);
+  el('update-tab').onclick=()=>tab(true);
+  el('settings').onclick=()=>{model.value=current.model;key.value='';notice('','settings-notice');tab(false);dialog.showModal();};
+  if(current.update_result)el('update-info').textContent=current.update_result;
+  checkButton.onclick=()=>void guarded(checkButton,async()=>{
+    pendingCommit='';installButton.disabled=true;
+    notice('Проверка GitHub…','update-notice');
+    const result=await api<{commit:string;message:string;available:boolean;changed:number}>('update/check',{});
+    el('update-info').textContent=result.available?'Обновление '+result.commit.slice(0,8)+' · файлов: '+result.changed+' · '+result.message:'Проект актуален · '+result.commit.slice(0,8);
+    pendingCommit=result.available?result.commit:'';
+    installButton.disabled=!pendingCommit;
+    notice('','update-notice');
+  },'update-notice');
+  installButton.onclick=async()=>{
+    if(!pendingCommit||busy)return;
+    busy=true;installButton.disabled=true;checkButton.disabled=true;
+    el<HTMLButtonElement>('send').disabled=true;
+    notice('Скачивание и проверка файлов…','update-notice');
+    try{
+      const result=await api<{message:string}>('update/install',{commit:pendingCommit});
+      notice(result.message+' Откроется новое окно браузера.','update-notice');
+      pendingCommit='';
+    }catch(error){
+      notice(error,'update-notice');
+      busy=false;checkButton.disabled=false;installButton.disabled=!pendingCommit;el<HTMLButtonElement>('send').disabled=false;
+    }
+  };
   el('close').onclick=()=>dialog.close();
   el<HTMLButtonElement>('load').onclick=()=>void guarded(el('load'),()=>settings(true),'settings-notice');
   el<HTMLButtonElement>('clear-key').onclick=()=>void guarded(el('clear-key'),async()=>{await api('settings',{api_key:''});key.value='';await refresh();notice('Ключ удалён','settings-notice');},'settings-notice');
