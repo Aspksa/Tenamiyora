@@ -1,4 +1,5 @@
 """Local-only royal control center. No model calls or mutable identity."""
+import royal_companion
 import queen
 import royal_dialogue as rd
 import personality
@@ -48,6 +49,7 @@ def read(c,tab,agent="",skill="",days=30):
         data["initiative"]=royal_initiative.snapshot(c)
         data["memory_health"]=living_memory.health(c)
         data["intelligence"]=royal_intelligence.snapshot(c)
+        data["companion"]=royal_companion.snapshot(c)
         data["soul"]=royal_soul.snapshot(c)
         data["soul"]["model_quality"]=[dict(r) for r in c.execute("""SELECT e.model,COUNT(*) total,SUM(q.drift) drift,SUM(q.repaired) repaired FROM royal_voice_quality q JOIN royal_experience e ON e.answer_id=q.answer_id GROUP BY e.model ORDER BY total DESC LIMIT 10""")]
         return data

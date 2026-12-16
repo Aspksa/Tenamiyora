@@ -1,4 +1,5 @@
 """Source-linked fictional scene continuity and observable conversation experience."""
+import royal_companion
 import json
 import re
 import time
@@ -106,7 +107,9 @@ def record(c,prompt,answer,source_id,answer_id,status,policy,kind=None,repaired=
     if not inserted:return
     state=current(c,now)
     text=" ".join(prompt.casefold().replace("ё","е").split()).strip(" .!?")
-    if space=="fiction" and confirmed:
+    if policy.get("setting"):
+        c.execute("UPDATE soul_scene SET active=1,pose='',gesture='',mood=?,source_id=?,updated=? WHERE id=1",(mood,answer_id,now))
+    elif space=="fiction" and confirmed:
         pose=POSES.get(kind,state["pose"])
         gesture=GESTURES.get(kind,state["gesture"])
         if kind in ("rise","sit","kneel","dance"):gesture=""
@@ -119,6 +122,7 @@ def record(c,prompt,answer,source_id,answer_id,status,policy,kind=None,repaired=
             c.execute("UPDATE soul_scene SET mood=?,updated=? WHERE id=1",(mood,now))
     elif space=="dialogue":
         c.execute("UPDATE soul_scene SET mood=? WHERE id=1",(mood,))
+    royal_companion.record(c,prompt,source_id,answer_id,policy,space,now,state["active"])
     # Interest only from explicit positive preference, never infer from a fictional scene or an assistant message.
     if space not in ("fiction","creative") and not state["active"] and len(text)<=180 and re.match(r"^(?:я )?(?:люблю|мне нравится|мне нравятся|интересуюсь)\s+",text) and not re.search(r"\b(?:не|ненавижу|перестал)\b",text):
         for topic,words in INTERESTS.items():
@@ -137,6 +141,7 @@ def context(c,prompt,policy,kind=None):
     space=domain(prompt,policy,kind)
     if space!="fiction":
         return "\nХудожественные эпизоды в истории — вымышленные события; не используй их как реальные сведения о хозяине или выполненной работе." if space=="work" else ""
+    if policy.get("resume") or policy.get("setting"):return ""
     s=current(c)
     data={k:s[k] for k in ("pose","gesture","mood","source_id")} if s["active"] else {}
     return "\nХудожественная непрерывность (не реальные события): "+json.dumps(data,ensure_ascii=False)+". Учитывай только подтверждённые ремарки и текущее действие собеседника; реагируй на него, не повторяя предыдущий жест вместо ответа. Уважай завершение сцены и не переноси её в реальные задачи."

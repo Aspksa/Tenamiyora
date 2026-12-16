@@ -1,4 +1,5 @@
 """Occasional local conversation starters, with explicit opt-out and no cloud calls."""
+import royal_companion
 import time
 import threading
 from datetime import datetime
@@ -85,7 +86,8 @@ def maybe_send(c,now=None,hour=None):
     previous={r[0] for r in c.execute("SELECT m.content FROM initiative_messages i JOIN messages m ON m.id=i.message_id ORDER BY i.message_id DESC LIMIT 8")}
     fresh=[item for item in options if item not in previous]
     if not fresh:return None
-    content=fresh[state["total"]%len(fresh)]
+    topic=royal_companion.starter(c,now)
+    content=topic if topic and topic not in previous else fresh[state["total"]%len(fresh)]
     # Transaction is serialized with normal chat. Never manufacture a user turn.
     mid=c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(content,)).lastrowid
     c.execute("INSERT INTO initiative_messages VALUES(?,?,?)",(mid,now,kind))

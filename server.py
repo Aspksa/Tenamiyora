@@ -1,4 +1,5 @@
 """Tenamiyora local core. Python standard library only."""
+import royal_companion
 import json
 import logging
 import os
@@ -76,6 +77,7 @@ def init():
         royal_initiative.init(c)
         royal_intelligence.init(c)
         royal_soul.init(c)
+        royal_companion.init(c)
 
 def config():
     with db() as c:
@@ -352,6 +354,10 @@ class Handler(BaseHTTPRequestHandler):
                 opts=composer.options(body)
                 with db() as c:
                     result=royal_panel.response(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30),body.get("known",""))
+            elif self.path=="/api/personality/forget-note":
+                with db() as c:
+                    royal_companion.forget(c,body.get("source_id"))
+                result={"ok":True}
             elif self.path=="/api/personality/initiative":
                 value=body.get("enabled")
                 if type(value) is not bool:raise ValueError("Недопустимый режим инициативы")

@@ -1,4 +1,5 @@
 """Royal Dialogue 10.0. One local voice policy, no independent model requests."""
+import royal_companion
 import json
 import re
 from functools import lru_cache
@@ -222,7 +223,11 @@ def plan(c,prompt,user_id=None,opts=None):
     if item:config[item[0]]=item[1]
     act=social_act(prompt)
     work_override=bool(opts and any(opts.get(k) for k in ("attachments","agent","skill")) and act in SCENE_ACTS)
-    scene_followup=not work_override and not any((opts or {}).get(k) for k in ("attachments","agent","skill")) and not act and royal_soul.followup(c,prompt)
+    plain=not any((opts or {}).get(k) for k in ("attachments","agent","skill"))
+    scene_followup=plain and not act and royal_soul.followup(c,prompt)
+    resume=plain and s in royal_companion.RESUME and bool(royal_companion.scene(c))
+    setting=s[6:].strip() if plain and s.startswith("сцена:") and royal_companion.safe(s) else ""
+    if resume or setting:scene_followup=True
     if scene_followup:act="scene"
     if work_override:act=None
     follow=continuation(s) or s in CORRECTIONS or rd.feedback(s)=="negative" or act in ("reciprocal","opinion") or rd.presentation_feedback(prompt)
@@ -251,7 +256,7 @@ def plan(c,prompt,user_id=None,opts=None):
         if complexity=="auto" and mode=="work":complexity="technical"
     if mode in ("work","attentive") or config["playfulness"]=="low":humor="off"
     return {"mode":mode,"length":length,"complexity":complexity,"humor":humor,"social_act":act if mode in ("royal","playful","attentive") or act=="opinion" else None,
-            "config":config,"continuation":continuation(s),"correction":correction,"scene_followup":scene_followup,"work_override":work_override,"growth_rules":growth.active(c,mode,config)}
+            "config":config,"continuation":continuation(s),"correction":correction,"scene_followup":scene_followup,"work_override":work_override,"setting":setting,"resume":resume,"growth_rules":growth.active(c,mode,config)}
 
 def store(c,user_id,answer_id,policy):
     c.execute("INSERT OR IGNORE INTO royal_voice_turns(answer_id,source_id,mode,length,complexity,humor) VALUES(?,?,?,?,?,?)",
@@ -360,4 +365,4 @@ def context(c,prompt,cfg,user_id=None):
         ceiling=user_id if user_id is not None else 9223372036854775807
         recent=[rd.clean(r[0]) for r in c.execute("SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done') ORDER BY m.id DESC LIMIT 8",(ceiling,))]
         data["совместные_шутки"]=[r[0] for r in c.execute("SELECT content FROM dialogue_jokes ORDER BY id DESC LIMIT 12") if bond.eligible(r[0]) and not any(rd.clean(r[0]) in text for text in recent)][:3]
-    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)+royal_soul.context(c,prompt,policy,scene_action(prompt,cfg))
+    return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)+intelligence.experience(c,prompt,mode,user_id)+royal_soul.context(c,prompt,policy,scene_action(prompt,cfg))+royal_companion.context(c,prompt,policy)

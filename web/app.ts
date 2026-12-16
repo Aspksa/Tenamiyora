@@ -592,7 +592,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;outcomes?:any[];voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;outcomes?:any[];voice_quality?:any;initiative?:any;intelligence?:any;soul?:any;companion?:any;memory_health?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -604,10 +604,78 @@ function qSection(root:HTMLElement,title:string){const s=qNode('section','','que
 function qLine(root:HTMLElement,title:string,value:string|number){const r=qNode('div','','queen-line');r.append(qNode('span',title),qNode('strong',String(value)));root.append(r);}
 function qMeter(root:HTMLElement,title:string,value:number){qLine(root,title,value+'/100');const p=document.createElement('progress');p.max=100;p.value=Math.min(100,Math.max(0,value));p.setAttribute('aria-label',title);root.append(p);}
 function qFact(root:HTMLElement,r:any){const item=qNode('article','','queen-fact');item.append(qNode('small',(queenCategory[r.category]||r.category)+' · '+(queenCategory[r.status]||r.status)),qNode('strong',r.key),qNode('p',r.value),qNode('small',r.created||''));root.append(item);}
-function qAura(root:HTMLElement){
-  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 220 220');svg.setAttribute('class','queen-aura');svg.setAttribute('aria-hidden','true');
-  for(let i=0;i<20;i++){const a=i*Math.PI/10,x=110+Math.sin(a)*98,y=110-Math.cos(a)*98;const path=document.createElementNS(ns,'path');path.setAttribute('d','M110 110 Q'+(110+Math.sin(a+.3)*48)+' '+(110-Math.cos(a+.3)*48)+' '+x+' '+y);path.setAttribute('class','queen-tail');svg.append(path);}
-  const c=document.createElementNS(ns,'circle');c.setAttribute('cx','110');c.setAttribute('cy','110');c.setAttribute('r','35');c.setAttribute('class','queen-aura-core');svg.append(c);const crown=document.createElementNS(ns,'path');crown.setAttribute('d','M89 99l10 9 11-16 11 16 10-9-5 24H94Z M97 129h26');crown.setAttribute('class','queen-aura-crown');svg.append(crown);root.append(svg);
+function qAura(root:HTMLElement,scores:Record<string,number>){
+  const lively=scores['Игривость']>=50, focused=scores['Сосредоточенность']>=72;
+  const svg=qSvg('svg',{viewBox:'0 0 220 220',class:'queen-portrait'+(lively?' lively':''),'aria-hidden':'true'});
+  const path=(parent:SVGElement,d:string,fill:string,stroke='none')=>parent.append(qSvg('path',{d,fill,stroke,'stroke-width':1.4,'stroke-linejoin':'round'}));
+  const defs=qSvg('defs'),gradient=qSvg('linearGradient',{id:'tail-gold',x1:0,x2:0,y1:1,y2:0});
+  for(const [offset,color] of [['0%','#362412'],['54%','#b18a4d'],['82%','#fff4d8'],['100%','#de9d38']])
+    gradient.append(qSvg('stop',{offset,'stop-color':color}));
+  defs.append(gradient);svg.append(defs);
+  for(let i=0;i<20;i++){
+    const g=qSvg('g',{transform:'rotate('+(i*18+9)+' 110 110)'});
+    const plume=qSvg('g',{class:'queen-plume'});
+    path(plume,'M110 100Q84 47 110 5Q109 20 119 35Q132 54 110 100','url(#tail-gold)','#51371c');
+    path(plume,'M110 87Q119 58 110 32Q124 55 110 87','#fff5dc');
+    g.append(plume);svg.append(g);
+  }
+  svg.append(qSvg('circle',{cx:110,cy:110,r:66,fill:'#221924',stroke:'#ffda86','stroke-width':2}));
+  const face=qSvg('g',{class:'queen-face'});svg.append(face);
+  path(face,'M63 150Q50 42 110 57Q170 42 157 150L110 169Z','#e7c384','#fff2c7');
+  for(const mirror of [false,true]){
+    const ear=qSvg('g',{transform:mirror?'translate(220 0) scale(-1 1)':''});
+    path(ear,'M66 98Q50 67 63 31Q92 51 98 72Z','#fff2d4','#c28b40');
+    path(ear,'M68 85Q60 64 66 44L87 72Z','#d58e83');
+    face.append(ear);
+  }
+  path(face,'M66 157Q110 121 154 157Q110 195 66 157','#130f17','#e9c174');
+  path(face,'M80 146L110 166L140 146L110 174Z','#fff2dc','#e5b865');
+  path(face,'M76 104Q75 65 110 65Q145 65 144 104Q144 135 110 147Q76 135 76 104','#ffe1c9');
+  for(const mirror of [false,true]){
+    const side=qSvg('g',{transform:mirror?'translate(220 0) scale(-1 1)':''});
+    path(side,'M110 64Q99 85 76 97Q82 127 61 149Q70 120 65 100Q66 57 110 57Z','#fff4d6','#dab071');
+    path(side,'M74 90Q81 69 102 65Q80 78 74 90','#e8be80');
+    path(side,focused?'M82 97Q90 96 101 101':'M82 98Q90 93 101 98','none','#854529');
+    const eye=qSvg('g',{class:'queen-blink'});
+    path(eye,'M82 104Q95 99 102 108Q91 117 82 104','#fffdf3');
+    eye.append(qSvg('circle',{cx:93,cy:107,r:5,fill:'#c37612'}),qSvg('circle',{cx:93,cy:106,r:2.8,fill:'#35202a'}),qSvg('circle',{cx:91,cy:105,r:1.4,fill:'#fff'}));
+    path(eye,'M78 100Q82 104 89 102Q99 101 102 108Q96 103 85 106Z','#391c21');
+    side.append(eye,qSvg('ellipse',{cx:86,cy:117,rx:6,ry:2,fill:'#ec9a82',opacity:.45}));
+    path(side,'M73 122L77 133L73 143L69 133Z','#ffc957','#fff0bc');
+    face.append(side);
+  }
+  path(face,lively?'M100 126Q110 137 120 125Q111 143 100 126':focused?'M104 129L116 129':'M102 128Q110 133 119 126',lively?'#ba5653':'none','#ae5547');
+  path(face,'M86 46L99 55L110 34L121 55L134 46L128 68Q110 63 92 68Z','#ae7427','#fff2ac');
+  path(face,'M110 46L116 57L110 65L104 57Z','#ffdc78','#fff9d6');
+  root.append(svg);
+}
+function qCompanion(root:HTMLElement,d:any){
+  qFold(root,'Характер и память бесед',body=>{
+    const grid=qNode('div','','queen-feelings');
+    for(const [name,value] of Object.entries(d.scores)){
+      const item=qNode('div');qMeter(item,name,Number(value));grid.append(item);
+    }
+    body.append(grid);
+    const notes=qSection(body,'Записи бесед');
+    notes.append(qNode('small','Скажите «Обсудим позже …» или «Запомни событие …». Удаление из этого списка сохраняет историю чата и общую память.'));
+    for(const n of d.notes){
+      const row=qNode('div','','queen-note'),remove=qNode('button','Убрать');
+      remove.type='button';remove.setAttribute('aria-label','Убрать запись '+n.content);
+      remove.onclick=async()=>{
+        remove.disabled=true;
+        try{await api('personality/forget-note',{source_id:n.source_id});await loadQueen(true);}
+        catch(error){remove.disabled=false;notice(error,'queen-status');}
+      };
+      row.append(qNode('small',n.kind),qNode('span',n.content),remove);notes.append(row);
+    }
+    const scene=qSection(body,'Сцена');
+    const summary=[d.scene.setting,d.scene.pose,d.scene.gesture].filter(Boolean).join(' · ');
+    scene.append(qNode('p',summary||'Задайте место и предметы фразой «Сцена: сад у озера, на столе чай».'));
+    if(summary)scene.append(qNode('small','До семи дней можно сказать «Продолжи сцену» или «Заверши сцену».'));
+    const lessons=qSection(body,'Замечания к ответам');
+    lessons.append(qNode('small','При автоматической адаптации два похожих замечания за 30 дней влияют на ответы в том же режиме.'));
+    for(const item of d.lessons)qLine(lessons,item.text,item.count+' ×');
+  });
 }
 function queenPreview(settings:Record<string,string>){
   const you=settings.address==='ты'?'твой':'ваш';
@@ -764,8 +832,9 @@ function renderQueen(data:QueenData){
   root.replaceChildren();const state=data.state;
   if(queenTab==='overview'){
     const hero=qSection(root,'Королева');hero.classList.add('queen-hero','queen-wide');
-    const image=qNode('div','','queen-hero-aura');qAura(image);
+    const image=qNode('div','','queen-hero-aura');qAura(image,data.companion?.scores||{});
     const info=qNode('div','','queen-hero-info');info.append(qNode('small','20 хвостов · моделируемое состояние'),qNode('h3',queenMood[state.mood]||'Состояние не определено'));qMeter(info,'Интенсивность',state.intensity);hero.append(image,info);
+    if(data.companion)qCompanion(root,data.companion);
     qDashboard(root,data.dashboard,'overview');
     if(data.growth){
       const g=data.growth,sec=qSection(root,'Саморазвитие · Free Only');sec.classList.add('queen-wide','queen-growth');
