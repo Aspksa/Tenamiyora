@@ -1,6 +1,7 @@
 """Conservative local fictional scene fallback; no cloud requests, no real actions."""
 import re
 import hashlib
+import royal_appearance
 
 # Closed vocabulary of harmless gestures. All other requests go to ordinary generation.
 GROUPS=(
@@ -39,11 +40,20 @@ CANONICAL={
  "tail_count":("Двадцать, хозяин.","У меня двадцать хвостов, хозяин."),
  "name":("Тэнамийора, хозяин.","Меня зовут Тэнамийора, хозяин."),
 }
+CANONICAL.update(royal_appearance.ANSWERS)
+
 def canon(text):
     s=text.strip(" ,.!?")
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|прекрасная|симпатичная)|красивая ли ты)",s):return "beauty"
     if re.fullmatch(r"сколько у тебя хвостов",s):return "tail_count"
     if re.fullmatch(r"как тебя зовут",s):return "name"
+    if re.fullmatch(r"(?:как ты выглядишь|опиши себя|опиши свою внешность|какая у тебя внешность)",s):return "appearance_full"
+    if re.fullmatch(r"(?:какого цвета (?:твои|у тебя) глаза|какие у тебя глаза|какие твои глаза)",s):return "eye_color"
+    if re.fullmatch(r"(?:какого цвета (?:твои|у тебя) волосы|какие у тебя волосы|какие твои волосы)",s):return "hair"
+    if re.fullmatch(r"(?:какие у тебя ушки|как выглядят твои ушки|какого цвета твои ушки)",s):return "ears_look"
+    if re.fullmatch(r"(?:какие у тебя хвосты|как выглядят твои хвосты|какого цвета твои хвосты)",s):return "tails_look"
+    if re.fullmatch(r"(?:во что ты одета|что на тебе надето|какое у тебя платье|какое у тебя одеяние)",s):return "outfit"
+    if re.fullmatch(r"(?:какие у тебя украшения|какие украшения ты носишь)",s):return "jewelry"
     return None
 
 def repair(text,kind,answer_id=0,address="вы",source=""):

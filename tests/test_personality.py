@@ -23,6 +23,22 @@ class PersonalityTests(unittest.TestCase):
         self.assertIn("Не отрицай наличие памяти вообще",prompt)
         self.assertIn("отвечай достоверно",prompt)
 
+    def test_visual_canon_shared_and_focused(self):
+        import royal_voice as v
+        import royal_appearance
+        self.assertIn(royal_appearance.DESCRIPTION,personality.system_prompt())
+        for prompt,word in (("Как ты выглядишь?","янтар"),("Какие у тебя глаза?","янтар"),("Какие у тебя волосы?","волнист"),("Какие у тебя хвосты?","кремово"),("Во что ты одета?","вышив"),("Какие у тебя украшения?","цвет")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(v.persona_question(prompt),"appearance")
+                messages=chatflow.context(server,prompt,{},100)
+                self.assertIn(royal_appearance.DESCRIPTION,messages[0]["content"])
+                answer,changed=v.repair_scene(prompt,"Я языковая модель, у меня нет тела.",{})
+                self.assertTrue(changed)
+                self.assertIn(word,answer.lower())
+        self.assertFalse(v.persona_turn("У тебя действительно есть физическое тело?",{}))
+        server.init()
+        self.assertIn(royal_appearance.DESCRIPTION,personality.system_prompt())
+
     def test_streaming_and_agent_share_persona(self):
         cfg=server.config()
         cfg["_composer"]={"attachments":[],"skill":"code","agent":"developer"}
