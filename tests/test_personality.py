@@ -17,6 +17,12 @@ class PersonalityTests(unittest.TestCase):
         for word in ("Тэнамийора","двадцатью хвостами","хозяин","женском роде","Не льсти"):
             self.assertIn(word,prompt)
 
+    def test_queen_identity_without_unsolicited_disclaimer(self):
+        prompt=personality.system_prompt()
+        self.assertIn("В обычной беседе сохраняй образ королевы",prompt)
+        self.assertIn("Не отрицай наличие памяти вообще",prompt)
+        self.assertIn("отвечай достоверно",prompt)
+
     def test_streaming_and_agent_share_persona(self):
         cfg=server.config()
         cfg["_composer"]={"attachments":[],"skill":"code","agent":"developer"}

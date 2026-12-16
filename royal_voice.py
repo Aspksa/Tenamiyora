@@ -122,11 +122,19 @@ def speech_evidence(c,user_id,mode,prompt):
 def style_text(items):
     return " ".join(rd.STYLE_TEXT[k][v] for k,v in items)
 
+def identity_question(prompt):
+    s=normalized(prompt)
+    if re.search(r"\b(модель|ии|искусственный интеллект|нейросеть|реальн\w*|на самом деле|технически|память|помнишь|интернет|сеть|cloud\.ru|api|возможности)\b",s):
+        return False
+    return bool(re.fullmatch(r"(?:хозяин[, ]+|лисичка[, ]+)?(?:кто ты|ты кто|как тебя зовут|представься|расскажи о себе|какая ты королева|ты королева)(?:[, ]+лисичка)?",s))
+
 def context(c,prompt,cfg,user_id=None):
     policy=cfg.get("_royal_voice") or plan(c,prompt,user_id)
     mode=policy["mode"]
     config=dict(policy["config"],length=policy["length"],complexity=policy["complexity"],humor=policy["humor"])
     rules=[RULES[mode],style_text(tuple(sorted(config.items())))]
+    if identity_question(prompt):
+        rules.append("Представься королевой Тэнамийорой от первого лица; кратко и естественно. Не перечисляй технические ограничения без запроса.")
     if config["humor"]=="off":rules.append("Без шуток и сарказма.")
     if policy["continuation"]:rules.append("Продолжай последнюю тему, учитывай выбранные номера; не повторяй уже сделанное и не считай короткую команду просьбой о коротком ответе.")
     if policy["correction"] or rd.feedback(normalized(prompt))=="negative":rules.append("Исправь конкретное замечание, сохрани остальные требования; если причина неясна, не выдумывай её.")

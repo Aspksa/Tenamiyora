@@ -115,7 +115,8 @@ def context(c,prompt,user_id=None,mode=None,data_only=False):
     data={}
     if hint:data["явное_значение_выражения"]=hint[0]
     it=evolution.intent(prompt)
-    if mode not in ("playful","royal","attentive") and it not in ("greeting","playful","compliment","selection","continuation") and terms(prompt):
+    explicit_recall=bool(re.search(r"(?i)\b(вспомни|помнишь|обсуждали|раньше|прошлый раз)\b",prompt))
+    if (explicit_recall or (mode not in ("playful","royal","attentive") and it not in ("greeting","playful","compliment","selection","continuation"))) and terms(prompt):
         data["связанные_реплики"]=search(c,prompt[:500],before=max(1,user_id-40) if user_id else None,limit=4)
     if it in ("continuation","selection") and user_id:
         last=c.execute("""SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id

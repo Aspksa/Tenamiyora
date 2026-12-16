@@ -49,6 +49,15 @@ class VoiceTests(unittest.TestCase):
                 self.assertEqual(m[0]["content"].count("Royal Dialogue 10.0"),1)
                 self.assertIn("двадцатью хвостами",m[0]["content"])
 
+    def test_identity_and_technical_question_are_distinct(self):
+        self.assertTrue(v.identity_question("Кто ты?"))
+        self.assertTrue(v.identity_question("Расскажи о себе"))
+        self.assertFalse(v.identity_question("Кто ты на самом деле, какая модель?"))
+        self.assertFalse(v.identity_question("У тебя есть память?"))
+        with server.db() as c:
+            self.assertIn("Представься королевой Тэнамийорой",v.context(c,"Кто ты?",{}))
+            self.assertNotIn("Представься королевой Тэнамийорой",v.context(c,"Какая у тебя модель?",{}))
+
     def test_repeated_openings(self):
         with server.db() as c:
             for i in range(3):
