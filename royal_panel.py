@@ -5,6 +5,7 @@ import personality
 import composer
 import royal_evolution as evolution
 import royal_bond
+import royal_dashboard
 
 TABS={"identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
 
@@ -25,10 +26,13 @@ def save_style(c,body):
     c.execute("DELETE FROM dialogue_preferences WHERE id IN (SELECT id FROM dialogue_preferences ORDER BY id DESC LIMIT -1 OFFSET 200)")
     return rd.settings(c)
 
-def read(c,tab,agent="",skill=""):
+def read(c,tab,agent="",skill="",days=30):
+    royal_dashboard.validate_period(days)
     if tab not in TABS:raise ValueError("Неизвестный раздел")
     state=dict(c.execute("SELECT mood,intensity,turns,successes,errors,stopped FROM queen_state WHERE id=1").fetchone())
     result={"name":personality.NAME,"version":personality.VERSION,"state":state}
+    if tab in ("identity","mood","development"):
+        result["dashboard"]=royal_dashboard.metrics(c,days)
     if tab in ("identity","mood"):result["traits"]=dict(queen.TRAITS)
     if tab in ("dialogue","settings"):
         result["dialogue"]=rd.snapshot(c)
@@ -45,9 +49,13 @@ def read(c,tab,agent="",skill=""):
         result["roles"]=composer.AGENTS if tab=="agents" else composer.SKILLS
         result["selected"]=agent if tab=="agents" else skill
         column="agent" if tab=="agents" else "skill"
+        result["role_period"]=royal_dashboard.role_metrics(c,column,days)
         result["usage"]=dict(c.execute(f"SELECT {column},COUNT(*) FROM queen_events GROUP BY {column}"))
     if tab=="development":
         result["analytics"]=evolution.analytics(c)
+        result["analytics"]["models"]=royal_dashboard.role_metrics(c,"model",days)
+        result["analytics"]["agents"]=royal_dashboard.role_metrics(c,"agent",days)
+        result["analytics"]["skills"]=royal_dashboard.role_metrics(c,"skill",days)
         result["bond"]=royal_bond.timeline(c)
         result["reflection"]=personality.reflection_stats(c,agent,skill)
         result["dialogue"]=rd.snapshot(c)

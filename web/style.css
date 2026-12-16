@@ -523,3 +523,26 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 @media(prefers-reduced-motion:reduce){.queen-section-enter{animation:none}}
 
 .queen-search{display:flex;gap:6px;align-items:center;margin:8px 0}.queen-search input{flex:1;min-width:0;width:100%;padding:7px 9px;border:1px solid #46381d;border-radius:8px;background:#0d0b08;color:#eee9df;font:inherit}.queen-search button{flex:none;padding:7px 10px}
+
+/* Royal Observatory — local data graphics, accessible legends and calm live updates. */
+.queen-live-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.queen-live-controls label{display:flex;align-items:center;gap:5px;font-size:12px;color:#b8aa8e}
+.queen-live-controls select{background:#100d08;color:#ecd7a6;border:1px solid #46381d;padding:4px 6px;border-radius:6px;font:inherit}
+.queen-live-label input{accent-color:#c4a45f}
+.queen-wide{grid-column:1/-1}
+.queen-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px;margin:10px 0}
+.queen-kpi{padding:10px 9px;border-left:1px solid #806331;background:#12100c}
+.queen-kpi strong{display:block;color:#ecd7a6;font-size:clamp(20px,2.1vw,30px);font-weight:500;line-height:1.35;font-variant-numeric:tabular-nums}
+.queen-trend{display:block;width:100%;height:auto;max-height:300px;overflow:visible;margin:8px auto}
+.queen-gridline{stroke:#3b3222;stroke-width:.7}.queen-axis{fill:#b8aa8e;font-size:9px}
+.queen-series-done{fill:#c9aa65;background:#c9aa65}.queen-series-error{fill:#ce8277;background:#ce8277}.queen-series-stop{fill:#8298ad;background:#8298ad}.queen-series-other{fill:#8c8473;background:#8c8473}
+.queen-timing-line{fill:none;stroke:#d4af57;stroke-width:1.8}.queen-timing-dot{fill:#ecd7a6;stroke:#090807;stroke-width:1}
+.queen-donut{display:block;width:min(160px,85%);height:auto;margin:8px auto}
+.queen-ring-base,.queen-ring{fill:none;stroke-width:13}.queen-ring-base{stroke:#292318}
+.queen-ring-0{stroke:#d4af57;background:#d4af57}.queen-ring-1{stroke:#a78a50;background:#a78a50}.queen-ring-2{stroke:#72959d;background:#72959d}.queen-ring-3{stroke:#c18c7c;background:#c18c7c}.queen-ring-4{stroke:#a69ab8;background:#a69ab8}.queen-ring-5{stroke:#84966f;background:#84966f}.queen-ring-6{stroke:#b9afa0;background:#b9afa0}
+.queen-ring-number{font-size:23px;fill:#ecd7a6;font-weight:500}
+.queen-legend{display:flex;flex-wrap:wrap;gap:7px 12px;font-size:11px;color:#c9bda5;margin:8px 0}
+.queen-legend-item{display:flex;gap:5px;align-items:center}.queen-legend-item i{width:8px;height:8px;border-radius:2px;flex:none}
+.queen-chart-details{margin-top:8px;font-size:12px;color:#b8aa8e}.queen-chart-details summary{cursor:pointer}
+#queen-content{scrollbar-gutter:stable;align-items:start}
+@media(max-width:500px){.queen-panel-toolbar{align-items:flex-start;flex-wrap:wrap}.queen-live-controls{justify-content:flex-start}.queen-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
