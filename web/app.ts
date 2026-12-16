@@ -165,13 +165,14 @@ const messages=el('messages');
 type ScrollAnchor={node:Element|null;row:Element|null;blockIndex:number;offset:number;rowOffset:number;top:number;follow:boolean};
 function captureScroll(followBottom=true):ScrollAnchor{
   const top=messages.scrollTop, rect=messages.getBoundingClientRect();
-  const follow=followBottom&&!historyMode&&messages.scrollHeight-top-messages.clientHeight<80;
+  const follow=followBottom&&!historyMode&&!smoothInProgress()&&nearBottom(messages.scrollHeight,top,messages.clientHeight);
   const row=Array.from(messages.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||null;
   const body=row?.firstElementChild;
   const node=body?Array.from(body.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||row:row;
   return {node,row,blockIndex:body&&node?Array.from(body.children).indexOf(node):-1,offset:node?node.getBoundingClientRect().top-rect.top:0,rowOffset:row?row.getBoundingClientRect().top-rect.top:0,top,follow};
 }
 function restoreScroll(anchor:ScrollAnchor){
+  if(smoothInProgress()){updateJump();return;}
   if(anchor.follow){messages.scrollTop=messages.scrollHeight;updateJump();return;}
   const rect=messages.getBoundingClientRect();
   if(anchor.node&&messages.contains(anchor.node))messages.scrollTop+=anchor.node.getBoundingClientRect().top-rect.top-anchor.offset;
@@ -289,11 +290,16 @@ async function loadOlder(){
   }catch(error){notice(error);}finally{loadingOlder=false;}
 }
 let jumping=false,scrollFrame=0,saveTimer:ReturnType<typeof setTimeout>|undefined;
+let smoothUntil=0;
+function nearBottom(height:number,top:number,viewport:number,threshold=80){return height-top-viewport<threshold;}
+function smoothInProgress(){return performance.now()<smoothUntil;}
 function updateJump(){
-  el('jump-down').hidden=!historyMode&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<110;
+  el('jump-down').hidden=!historyMode&&nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight,110);
 }
 function scrollToEnd(smooth=false){
-  messages.scrollTo({top:messages.scrollHeight,behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+  const animate=smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  smoothUntil=animate?performance.now()+1200:0;
+  messages.scrollTo({top:messages.scrollHeight,behavior:animate?'smooth':'auto'});
   updateJump();
 }
 async function latest(smooth=false){
@@ -314,7 +320,8 @@ async function latest(smooth=false){
 }
 type ReadingPosition={id:number;offset:number};
 function saveReading(){
-  if(jumping||historyMode||messages.scrollHeight-messages.scrollTop-messages.clientHeight<80){
+  if(smoothInProgress())return;
+  if(jumping||historyMode||nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight)){
     if(!historyMode&&!jumping)try{sessionStorage.removeItem('tenamiyora-reading');}catch{}
     return;
   }
@@ -331,20 +338,22 @@ function restoreReading(){
 }
 function setupReading(){
   const focus=el<HTMLButtonElement>('focus-chat');
-  const apply=(enabled:boolean)=>{
+  const apply=(enabled:boolean,preserve=true)=>{
     const anchor=captureScroll();document.body.classList.toggle('chat-focus',enabled);
     focus.setAttribute('aria-pressed',String(enabled));focus.title=enabled?'Выйти из режима погружения':'Режим погружения';focus.setAttribute('aria-label',focus.title);
     try{localStorage.setItem('tenamiyora-focus',enabled?'1':'0');}catch{}
-    requestAnimationFrame(()=>restoreScroll(anchor));
+    if(preserve)requestAnimationFrame(()=>restoreScroll(anchor));
   };
   focus.onclick=()=>apply(!document.body.classList.contains('chat-focus'));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('chat-focus')&&!document.querySelector('dialog[open]')&&!document.querySelector('.composer-pop:not([hidden])'))apply(false);});
-  try{if(localStorage.getItem('tenamiyora-focus')==='1')apply(true);}catch{}
+  try{if(localStorage.getItem('tenamiyora-focus')==='1')apply(true,false);}catch{}
   el('jump-down').onclick=()=>void latest(true);
   messages.addEventListener('scroll',()=>{
-    if(!scrollFrame)scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;updateJump();if(!jumping&&messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
+    if(!scrollFrame)scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;updateJump();if(!jumping&&!smoothInProgress()&&messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
     clearTimeout(saveTimer);saveTimer=setTimeout(saveReading,180);
   },{passive:true});
+  messages.addEventListener('scrollend',()=>{if(smoothUntil){smoothUntil=0;updateJump();saveReading();}});
+  for(const name of ['wheel','touchstart','pointerdown'])messages.addEventListener(name,()=>{smoothUntil=0;},{passive:true});
   window.addEventListener('pagehide',saveReading);
   restoreReading();
 }

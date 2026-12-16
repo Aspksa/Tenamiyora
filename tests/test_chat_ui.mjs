@@ -24,3 +24,10 @@ test('adaptive polling backs off and pauses hidden tabs',()=>{
   assert.ok(delay(false,true,0,3)>delay(false,true,0,1));
   assert.equal(delay(true,true,0,0),20000);
 });
+
+test('reading navigation threshold',()=>{
+  const near=helper('nearBottom','function smoothInProgress');
+  assert.equal(near(1000,700,300),true);
+  assert.equal(near(1000,600,300),false);
+  assert.equal(near(1000,600,300,110),true);
+});
