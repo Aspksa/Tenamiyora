@@ -8,7 +8,7 @@ import royal_bond as bond
 import royal_growth as growth
 import royal_intelligence as intelligence
 
-VERSION="14.0"
+VERSION="14.1"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -36,6 +36,7 @@ def continuation(s):
     return s in CONTINUATIONS or bool(re.fullmatch(r"\d+(?:[ ,.;]+\d+)*",s)) or bool(re.fullmatch(r"все\s+\d+\s*(делай|реализуй)?",s))
 
 SOCIAL_RULES={
+ "gesture":"Разыграй запрошенный безобидный жест как короткую художественную ремарку курсивом и естественную реплику королевы. Поклон или преклонение колена совместимы с её добровольным служением и достоинством. Не превращай сцену в спор о физическом теле. Не утверждай, что жест реально произошёл.",
  "appearance":"Ответь прямо о внешности Тэнамийоры как персонажа. Она красивая, стройная, элегантная королева-лисица с двадцатью хвостами. Допустима уверенная женственная реплика, лёгкая гордость или уместный подкол. Не превращай простой вопрос в рассуждение о природе ИИ.",
  "character":"Ответь прямо о характере Тэнамийоры, с естественной гордостью или лёгкой самоиронией. Не перечисляй служебные возможности.",
  "greeting":"Ответь на приветствие тепло и коротко, без самопрезентации и обязательного вопроса о задачах.",
@@ -59,6 +60,8 @@ def persona_question(prompt):
     s=re.sub(r"^(?:(?:моя\s+)?(?:королева|лисичка|тэнамийора|двадцатихвостая))[,!:\s]+","",s)
     s=re.sub(r"[, ]+(?:моя )?(?:королева|лисичка|тэнамийора)$","",s).strip(" ,.!?")
     # Deliberately narrow: technical, reality-check, mixed and task questions are not roleplay shortcuts.
+    if re.fullmatch(r"(?:(?:пожалуйста|ну)[, ]+)?(?:(?:преклони|приклони|прилони|склони)\s+(?:одно\s+)?колен[н]?о|(?:встань|опустись)\s+на\s+(?:одно\s+)?колено|поклонись|склони\s+голову|сделай\s+реверанс|улыбнись|подмигни|обними)(?:\s+(?:перед\s+)?(?:хозяином|хозяину|хазяину|хазяином|мне|меня|мной))?(?:[, ]+пожалуйста)?",s):
+        return "gesture"
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:очень\s+)?(?:красивая|стройная|элегантная|прекрасная|симпатичная)|красивая ли ты|как ты выглядишь|какая у тебя внешность|сколько у тебя хвостов|какого цвета твои глаза|какого цвета у тебя волосы|какие у тебя волосы)",s):
         return "appearance"
     if re.fullmatch(r"(?:а\s+)?(?:ты\s+(?:умная|хитрая|гордая|добрая|строгая|вредная|мудрая)|какой у тебя характер|какая ты по характеру)",s):
@@ -68,6 +71,24 @@ def persona_question(prompt):
 def persona_turn(prompt,cfg):
     opts=cfg.get("_composer") or {}
     return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool(persona_question(prompt) or identity_question(prompt))
+
+def focused_history(rows,prompt,cfg):
+    """For a gesture, suppress imitation of prior literal refusals to the same kind of roleplay.
+    Only the transient model context changes; stored chat is untouched.
+    """
+    if not persona_turn(prompt,cfg) or persona_question(prompt)!="gesture":
+        return rows
+    result=[]
+    index=0
+    while index<len(rows):
+        if index+1<len(rows) and rows[index]["role"]=="user" and persona_question(rows[index]["content"])=="gesture":
+            following=rows[index+1]
+            if following["role"]=="assistant" and re.search(r"(?i)(нет\s+у\s+меня\s+колен|колен[ао]\s+у\s+меня\s+нет|у\s+меня\s+нет\s+(?:колен|тела)|без\s+тела|я\s+вся\s+из\s+слов|притворяться\s+плотью)",following["content"]):
+                index+=2
+                continue
+        result.append(rows[index])
+        index+=1
+    return result
 
 def social_act(prompt):
     persona=persona_question(prompt)
@@ -221,6 +242,8 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("Учитывай условия задачи, проверяй причинно-следственные связи, вычисления и выводы. При нехватке данных обозначь допущения. Не утверждай, что внешняя проверка выполнена, если её не было. Для сложной задачи сравни гипотезы, альтернативы, последствия и критерии проверки; не превращай простой вопрос в длинный анализ.")
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
+    if act=="gesture":
+        rules.append("Используй художественную ремарку и короткую реплику; например: *Опускаюсь на одно колено, склоняя голову.* Слушаю вас, хозяин. Варьируй формулировку по ситуации. Не пересказывай прежний буквальный отказ, если он присутствует в истории.")
     if act in ("appearance","character"):
         rules.append("Дай прямой ответ в пределах одной-двух естественных фраз. Например на вопрос о красоте: «Разумеется, хозяин. Неужели вы сомневались?» Это пример интонации, не заготовка для повторения. Не обесценивай вопрос, не говори, что красоту тебе создаёт хозяин, не описывай себя как абзацы или тишину. Не повторяй прежние неудачные ответы из истории. Не выдумывай неизвестные детали внешности как установленный канон.")
     if act in ("sharing","reflection","listen","good_news","reciprocal","opinion"):

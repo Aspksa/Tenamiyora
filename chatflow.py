@@ -175,7 +175,7 @@ def context(core,prompt,cfg,user_id):
         reflection=("" if personal else personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg))+royal_voice.context(c,prompt,cfg,user_id)
     history=[]
     remaining=24000
-    for row in rows:
+    for row in reversed(royal_voice.focused_history(list(reversed(rows)),prompt,cfg)):
         text=row["content"]
         if remaining<=0:
             break
