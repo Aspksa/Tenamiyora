@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+web/app.js
+.runtime/
+.env
+*.sqlite*
+*.db
+*.log
+secrets.json
