@@ -111,7 +111,7 @@ SCENE_ACTS={"gesture","scene","appearance","character","temperament"}
 
 def persona_turn(prompt,cfg):
     opts=cfg.get("_composer") or {}
-    return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool(persona_question(prompt) or identity_question(prompt) or social_act(prompt) in FOCUSED_ACTS)
+    return not any(opts.get(k) for k in ("attachments","agent","skill")) and bool((cfg.get("_royal_voice") or {}).get("scene_followup") or persona_question(prompt) or identity_question(prompt) or social_act(prompt) in FOCUSED_ACTS)
 
 def quality_kind(prompt):
     return persona_question(prompt) or ("identity" if identity_question(prompt) else (social_act(prompt) if social_act(prompt) in FOCUSED_ACTS else None))
@@ -122,7 +122,7 @@ def role_drift(answer):
 
 def record_quality(c,prompt,answer,answer_id,status,cfg,repaired=False):
     if status!="done" or not persona_turn(prompt,cfg):return
-    kind=quality_kind(prompt)
+    kind=quality_kind(prompt) or ("scene" if (cfg.get("_royal_voice") or {}).get("scene_followup") else None)
     if not kind:return
     mode=(cfg.get("_royal_voice") or plan(c,prompt))["mode"]
     c.execute("INSERT OR IGNORE INTO royal_voice_quality(answer_id,mode,kind,drift,repaired) VALUES(?,?,?,?,?)",(answer_id,mode,kind,int(repaired or role_drift(answer)),int(repaired)))
@@ -215,15 +215,21 @@ def previous_mode(c,user_id):
     row=c.execute("SELECT content FROM messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 1",(ceiling,)).fetchone()
     return classify(row[0]) if row else "royal"
 
-def plan(c,prompt,user_id=None):
+def plan(c,prompt,user_id=None,opts=None):
     s=normalized(prompt)
     config=rd.settings(c)
     item=rd.command(s)
     if item:config[item[0]]=item[1]
     act=social_act(prompt)
+    work_override=bool(opts and any(opts.get(k) for k in ("attachments","agent","skill")) and act in SCENE_ACTS)
+    scene_followup=not work_override and not any((opts or {}).get(k) for k in ("attachments","agent","skill")) and not act and royal_soul.followup(c,prompt)
+    if scene_followup:act="scene"
+    if work_override:act=None
     follow=continuation(s) or s in CORRECTIONS or rd.feedback(s)=="negative" or act in ("reciprocal","opinion") or rd.presentation_feedback(prompt)
     previous=previous_mode(c,user_id) if follow else "royal"
     mode=previous if s in CORRECTIONS or rd.feedback(s)=="negative" or act=="opinion" or rd.presentation_feedback(prompt) else classify(prompt,previous)
+    if work_override:mode="work"
+    elif scene_followup:mode="royal"
     # Explicit preferences override heuristics, but a serious context never invites sarcasm.
     length=config["length"]
     if re.search(r"\b(кратко|коротко|без воды)\b",s):length="short"
@@ -245,7 +251,7 @@ def plan(c,prompt,user_id=None):
         if complexity=="auto" and mode=="work":complexity="technical"
     if mode in ("work","attentive") or config["playfulness"]=="low":humor="off"
     return {"mode":mode,"length":length,"complexity":complexity,"humor":humor,"social_act":act if mode in ("royal","playful","attentive") or act=="opinion" else None,
-            "config":config,"continuation":continuation(s),"correction":correction,"growth_rules":growth.active(c,mode,config)}
+            "config":config,"continuation":continuation(s),"correction":correction,"scene_followup":scene_followup,"work_override":work_override,"growth_rules":growth.active(c,mode,config)}
 
 def store(c,user_id,answer_id,policy):
     c.execute("INSERT OR IGNORE INTO royal_voice_turns(answer_id,source_id,mode,length,complexity,humor) VALUES(?,?,?,?,?,?)",
@@ -301,7 +307,7 @@ def identity_question(prompt):
     return bool(re.fullmatch(r"(?:хозяин[, ]+|лисичка[, ]+)?(?:кто ты|ты кто|как тебя зовут|представься|расскажи о себе|какая ты королева|ты королева)(?:[, ]+лисичка)?",s))
 
 def context(c,prompt,cfg,user_id=None):
-    policy=cfg.get("_royal_voice") or plan(c,prompt,user_id)
+    policy=cfg.get("_royal_voice") or plan(c,prompt,user_id,cfg.get("_composer"))
     mode=policy["mode"]
     config=dict(policy["config"],length=policy["length"],complexity=policy["complexity"],humor=policy["humor"])
     rules=[RULES[mode],style_text(tuple(sorted(config.items())))]
@@ -326,7 +332,7 @@ def context(c,prompt,cfg,user_id=None):
     if cue:rules.append(cue)
     if persona_turn(prompt,cfg):
         rules.append("Сейчас лёгкая беседа или художественная сцена. Отвечай на конкретную реплику, без непрошеных технических пояснений, служебных отчётов и философии о своей природе. Прямые вопросы о реальных возможностях и физическом мире требуют честного ответа.")
-    if identity_question(prompt):
+    if identity_question(prompt) and persona_turn(prompt,cfg):
         rules.append("Представься королевой Тэнамийорой от первого лица; кратко и естественно. Не перечисляй технические ограничения без запроса.")
     if config["humor"]=="off":rules.append("Без шуток и сарказма.")
     if policy["continuation"]:rules.append("Продолжай последнюю тему, учитывай выбранные номера; не повторяй уже сделанное и не считай короткую команду просьбой о коротком ответе.")

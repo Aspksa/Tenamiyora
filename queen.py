@@ -112,7 +112,8 @@ def record(c,event_id,cfg,status,prompt,source_id=None):
       (mood,intensity,int(status=="done"),int(status=="error"),int(status=="stopped")))
     # Explicit user statements, not model inferences. A failed answer cannot certify task success.
     if status=="done":
-        fact=explicit_fact(prompt)
+        voice=cfg.get("_royal_voice") or {}
+        fact=explicit_fact(prompt) if voice.get("social_act") not in ("gesture","scene") and voice.get("mode")!="creative" else None
         if fact:put_fact(c,*fact,source_id)
         match=re.fullmatch(r"\s*(применить|отключить) стратегию:\s*([a-z]+)\s*",prompt,re.I)
         if match and match[2].lower() in STRATEGIES:

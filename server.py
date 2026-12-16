@@ -440,6 +440,7 @@ def main():
             try:
                 with db() as c:
                     living_memory.maintain(c)
+                    royal_soul.maintain(c)
                 chatflow.backup(sys.modules[__name__])
             except Exception:
                 logging.exception("SQLite backup failed")

@@ -56,8 +56,17 @@ def canon(text):
     if re.fullmatch(r"(?:какие у тебя украшения|какие украшения ты носишь)",s):return "jewelry"
     return None
 
+def canon_mismatch(text,kind):
+    # Only detect explicit, unambiguous contradictions to the established visual canon.
+    s=text.casefold().replace("ё","е")
+    if kind=="eye_color" and not re.search(r"янтар|золот",s):
+        return bool(re.fullmatch(r"(?:у меня\s+)?(?:глаза\s+)?(?:голубые|синие|зеленые|карие|серые|фиолетовые)(?:\s+глаза)?(?:[, ]+хозяин)?[.! ]*",s.strip()))
+    if kind=="tail_count" and not re.search(r"\b20\b|двадцать",s):
+        return bool(re.fullmatch(r"(?:у меня\s+)?(?:[0-9]{1,3}|девять|десять|двенадцать|пять|шесть|семь|восемь|один|три|четыре)(?:\s+хвост(?:ов|а)?)?(?:[, ]+хозяин)?[.! ]*",s.strip()))
+    return False
+
 def repair(text,kind,answer_id=0,address="вы",source=""):
-    if not kind or not DRIFT.search(text) or BOUNDARY.search(text):
+    if not kind or (not DRIFT.search(text) and not canon_mismatch(text,kind)) or BOUNDARY.search(text):
         return text,False
     forms=CANONICAL.get(kind) or next((forms for name,_,forms in PATTERNS if name==kind),None)
     if not forms:return text,False

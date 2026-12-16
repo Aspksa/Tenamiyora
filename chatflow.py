@@ -165,19 +165,21 @@ def retrieve(core,prompt,cfg):
 
 def context(core,prompt,cfg,user_id):
     with core.db() as c:
-        rows=c.execute("""SELECT m.role,m.content FROM messages m
-          LEFT JOIN chat_jobs j ON j.answer_id=m.id
+        rows=c.execute("""SELECT m.role,m.content,COALESCE(sa.domain,su.domain,'unclassified') domain FROM messages m
+          LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN soul_turns sa ON sa.answer_id=m.id LEFT JOIN soul_turns su ON su.source_id=m.id
           WHERE m.id<? AND (j.status IS NULL OR j.status='done')
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        cfg=dict(cfg,_royal_voice=cfg.get('_royal_voice') or royal_voice.plan(c,prompt,user_id))
+        cfg=dict(cfg,_royal_voice=cfg.get('_royal_voice') or royal_voice.plan(c,prompt,user_id,cfg.get('_composer')))
         personal=royal_voice.persona_turn(prompt,cfg)
         reflection=("" if personal else personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg))+royal_voice.context(c,prompt,cfg,user_id)
     history=[]
     remaining=24000
     for row in reversed(royal_voice.focused_history(list(reversed(rows)),prompt,cfg)):
         text=row["content"]
+        if cfg["_royal_voice"]["mode"] in ("work","intellectual") and row["domain"] in ("fiction","creative"):
+            text="[Художественный контекст, не факт] "+text
         if remaining<=0:
             break
         if len(text)>remaining:
@@ -355,7 +357,7 @@ def start(core,body):
                 return {"request_id":request_id}
             user_id=c.execute("INSERT INTO messages(role,content) VALUES('user',?)",(prompt.strip(),)).lastrowid
             answer_id=c.execute("INSERT INTO messages(role,content) VALUES('assistant','')").lastrowid
-            cfg['_royal_voice']=royal_voice.plan(c,prompt.strip(),user_id)
+            cfg['_royal_voice']=royal_voice.plan(c,prompt.strip(),user_id,opts)
             royal_voice.store(c,user_id,answer_id,cfg['_royal_voice'])
             c.execute("INSERT INTO chat_jobs(request_id,user_id,answer_id,status) VALUES(?,?,?,'running')",(request_id,user_id,answer_id))
             c.execute("INSERT INTO composer_requests VALUES(?,?)",(request_id,json.dumps(opts,sort_keys=True)))

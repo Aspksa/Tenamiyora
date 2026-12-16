@@ -56,6 +56,31 @@ class SoulTests(unittest.TestCase):
         server.init()
         with server.db() as c:self.assertEqual(len(soul.topics(c)),1)
 
+    def test_scene_followup_and_work_role_override(self):
+        import time
+        now=int(time.time())
+        with server.db() as c:
+            self.turn(c,"Дай руку","*Протягиваю вам ладонь.*",now=now)
+            p=v.plan(c,"Я взял твою руку")
+            self.assertTrue(p["scene_followup"])
+            self.assertEqual(soul.domain("Я взял твою руку",p),"fiction")
+            p=v.plan(c,"Дай руку",opts={"agent":"developer"})
+            self.assertTrue(p["work_override"])
+            self.assertEqual(soul.domain("Дай руку",p),"work")
+            self.assertFalse(v.plan(c,"Я починил машину")["scene_followup"])
+        messages=chatflow.context(server,"Проверь код",{},100)
+        self.assertTrue(any("Художественный контекст, не факт" in m["content"] for m in messages[1:]))
+
+    def test_visual_canon_mismatch_guard(self):
+        answer,changed=v.repair_scene("Какие у тебя глаза?","У меня голубые глаза.",{})
+        self.assertTrue(changed)
+        self.assertIn("янтар",answer.lower())
+        answer,changed=v.repair_scene("Сколько у тебя хвостов?","У меня 9 хвостов.",{})
+        self.assertTrue(changed)
+        self.assertIn("двадцать",answer.lower())
+        answer,changed=v.repair_scene("Какие у тебя глаза?","Янтарные, хозяин.",{})
+        self.assertFalse(changed)
+
     def test_dashboard_and_idempotence(self):
         with server.db() as c:
             u,a=self.turn(c,"Улыбнись","*Улыбаюсь.*")

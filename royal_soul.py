@@ -7,8 +7,8 @@ import royal_scene
 
 VERSION="16.0"
 TTL=2*3600
-POSES={"kneel":"на одном колене","rise":"стоит","sit":"сидит","dance":"танцует","bow":"склонила голову"}
-GESTURES={"hand":"протянула руку","offer":"предложила руку","hold":"держит руку","hug":"объятие","near":"подошла ближе","smile":"улыбнулась","laugh":"рассмеялась","wink":"подмигнула","ears":"движение ушек","tails":"движение хвостов","tea":"чайная беседа"}
+POSES={"kneel":"на одном колене","rise":"стоит","sit":"сидит","dance":"танцует"}
+GESTURES={"bow":"склонила голову","hand":"протянула руку","offer":"предложила руку","hold":"держит руку","hug":"объятие","near":"подошла ближе","smile":"улыбнулась","laugh":"рассмеялась","wink":"подмигнула","ears":"движение ушек","tails":"движение хвостов","tea":"чайная беседа"}
 # Confirm a scene action from a visible fictional stage direction, not merely from the user's command.
 PROOFS={
  "kneel":r"(?:колен|преклон)", "rise":r"(?:поднима|встаю|выпрям)", "sit":r"(?:сажусь|присаж|устраива|села)",
@@ -55,10 +55,17 @@ def current(c,now=None):
         r.update(active=0,pose="",gesture="")
     return r
 
+def followup(c,prompt):
+    """Conservative narration by the owner, only inside an active fictional scene."""
+    if not current(c)["active"]:return False
+    s=" ".join(prompt.casefold().replace("ё","е").split()).strip(" .!?")
+    return bool(re.fullmatch(r"(?:я\s+)?(?:взял\s+твою\s+руку|взял\s+тебя\s+за\s+руку|пожал\s+твою\s+руку|погладил\s+твои\s+ушки|погладил\s+тебя\s+по\s+голове|улыбнулся\s+тебе|посмотрел\s+тебе\s+в\s+глаза|сел\s+рядом\s+с\s+тобой|поклонился\s+тебе|протянул\s+тебе\s+руку)",s))
+
 def domain(prompt,policy,kind=None):
     mode=policy.get("mode","royal")
     text=" ".join(prompt.casefold().replace("ё","е").split()).strip(" .!?")
     if text in EXIT:return "dialogue"
+    if policy.get("work_override"):return "work"
     if kind in PROOFS or policy.get("social_act") in ("gesture","scene"):return "fiction"
     if mode=="creative":return "creative"
     if mode in ("work","intellectual"):return "work"
@@ -89,28 +96,35 @@ def record(c,prompt,answer,source_id,answer_id,status,policy,kind=None,repaired=
     elif space in ("work","creative") or text in EXIT or policy.get("social_act")=="farewell":
         c.execute("UPDATE soul_scene SET active=0,pose='',gesture='',mood=?,source_id=?,updated=? WHERE id=1",(mood,answer_id,now))
     elif state["active"] and space=="fiction":
-        # A failed or unconfirmed gesture never becomes established posture.
-        pass
+        # A follow-up narration is fictional context, but cannot certify a new pose.
+        if policy.get("scene_followup"):
+            c.execute("UPDATE soul_scene SET mood=?,updated=? WHERE id=1",(mood,now))
     elif space=="dialogue":
         c.execute("UPDATE soul_scene SET mood=? WHERE id=1",(mood,))
     # Interest only from explicit positive preference, never infer from a fictional scene or an assistant message.
-    if space not in ("fiction","creative") and len(text)<=180 and re.match(r"^(?:я )?(?:люблю|мне нравится|мне нравятся|интересуюсь)\s+",text) and not re.search(r"\b(?:не|ненавижу|перестал)\b",text):
+    if space not in ("fiction","creative") and not state["active"] and len(text)<=180 and re.match(r"^(?:я )?(?:люблю|мне нравится|мне нравятся|интересуюсь)\s+",text) and not re.search(r"\b(?:не|ненавижу|перестал)\b",text):
         for topic,words in INTERESTS.items():
             if any(word in text for word in words):
                 c.execute("INSERT INTO soul_interests VALUES(?,?) ON CONFLICT(topic) DO UPDATE SET source_id=excluded.source_id",(topic,source_id))
-    # Preserve classification of old source messages: one small row per completed turn, like message indexes.
+    if space not in ("fiction","creative") and not state["active"] and len(text)<=180 and re.match(r"^(?:я )?(?:больше не люблю|больше не интересуюсь|мне больше не нравятся|мне больше не нравится)\s+",text):
+        for topic,words in INTERESTS.items():
+            if any(word in text for word in words):c.execute("DELETE FROM soul_interests WHERE topic=?",(topic,))
+
+def maintain(c):
+    # Preserve classification of surviving source messages. Run in the existing maintenance cycle.
     c.execute("DELETE FROM soul_turns WHERE NOT EXISTS(SELECT 1 FROM messages WHERE id=answer_id) OR NOT EXISTS(SELECT 1 FROM messages WHERE id=source_id)")
     c.execute("DELETE FROM soul_interests WHERE NOT EXISTS(SELECT 1 FROM messages WHERE id=source_id)")
 
 def context(c,prompt,policy,kind=None):
     space=domain(prompt,policy,kind)
-    if space!="fiction":return ""
+    if space!="fiction":
+        return "\nХудожественные эпизоды в истории — вымышленные события; не используй их как реальные сведения о хозяине или выполненной работе." if space=="work" else ""
     s=current(c)
     data={k:s[k] for k in ("pose","gesture","mood","source_id")} if s["active"] else {}
     return "\nХудожественная непрерывность (не реальные события): "+json.dumps(data,ensure_ascii=False)+". Учитывай только подтверждённые ремарки; не повторяй прежнюю позу вместо нового действия. Уважай завершение сцены и не переноси её в реальные задачи."
 
 def topics(c):
-    return [TOPICS[r[0]] for r in c.execute("SELECT topic FROM soul_interests ORDER BY source_id DESC LIMIT 4") if r[0] in TOPICS]
+    return [TOPICS[r[0]] for r in c.execute("SELECT s.topic FROM soul_interests s JOIN messages m ON m.id=s.source_id ORDER BY s.source_id DESC LIMIT 4") if r[0] in TOPICS]
 
 def snapshot(c):
     import personality

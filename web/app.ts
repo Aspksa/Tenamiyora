@@ -778,7 +778,7 @@ function renderQueen(data:QueenData){
       if(d.scene.active&&d.scene.gesture)qLine(sec,'Последний жест',d.scene.gesture);
       for(const [key,value] of Object.entries(d.domains||{}))qLine(sec,labels[key]||key,value);
       if(d.daily.length){const chart=qSection(sec,'Динамика наблюдений');qSpark(chart,d.daily.map((r:any)=>r.total));qLine(chart,'Подтверждённые жесты',d.daily.reduce((n:number,r:any)=>n+r.gestures,0));qSpark(chart,d.daily.map((r:any)=>r.gestures));}
-      qFold(sec,'История реакций и канон',body=>{for(const r of d.moods||[])qLine(body,labels[r.name]||r.name,r.total);qLine(body,'Отпечаток канона',d.identity);body.append(qNode('small','Состояния художественного персонажа и счётчики наблюдений; не измерение сознания.'));});
+      qFold(sec,'История реакций и канон',body=>{for(const r of d.moods||[])qLine(body,labels[r.name]||r.name,r.total);qLine(body,'Отпечаток канона',d.identity);for(const r of d.model_quality||[])qLine(body,r.model||'Без модели',r.drift+' сбоев / '+r.total+' наблюдений');body.append(qNode('small','Состояния художественного персонажа и счётчики наблюдений; не измерение сознания.'));});
     }
     qFold(root,'Характер и ядро',body=>{for(const [k,v] of Object.entries(data.traits||{}))qMeter(body,queenTraits[k]||k,v);body.append(qNode('small','Заданные параметры образа, не психологические измерения.'));});
     qFold(root,'Подробности развития',body=>qEvolution(body,data.analytics));
