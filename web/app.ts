@@ -559,7 +559,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;growth?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -734,6 +734,18 @@ function renderQueen(data:QueenData){
     const image=qNode('div','','queen-hero-aura');qAura(image);
     const info=qNode('div','','queen-hero-info');info.append(qNode('small','20 хвостов · моделируемое состояние'),qNode('h3',queenMood[state.mood]||'Состояние не определено'));qMeter(info,'Интенсивность',state.intensity);hero.append(image,info);
     qDashboard(root,data.dashboard,'overview');
+    if(data.growth){
+      const g=data.growth,sec=qSection(root,'Саморазвитие · Free Only');sec.classList.add('queen-wide','queen-growth');
+      const labels:Record<string,string>={waiting:'Ожидание опыта',collecting:'Накопление наблюдений',running:'Анализ',applied:'Улучшение применено',no_free:'Нет подтверждённой бесплатной модели',no_change:'Без изменений',error:'Анализ остановлен',deferred:'Отложено',paused:'Пауза',interrupted:'Прервано',rejected:'Отклонено'};
+      qLine(sec,g.enabled?labels[g.status]||g.status:'Пауза',g.active+' активных правил');
+      const line=qNode('div','','queen-growth-flow');for(const name of ['Опыт','Анализ','Проверка','Адаптация'])line.append(qNode('span',name));sec.append(line);
+      const detail=qNode('details','','queen-chart-details');detail.append(qNode('summary','История и управление'));
+      const label=qNode('label','','queen-live-label'),check=document.createElement('input');check.type='checkbox';check.checked=!!g.enabled;
+      check.onchange=async()=>{check.disabled=true;try{await api('personality/growth',{enabled:check.checked});await loadQueen(true);}catch(e){check.checked=!check.checked;notice(e,'queen-status');}finally{check.disabled=false;}};
+      label.append(check,qNode('span','Автоматическое развитие'));detail.append(label);
+      for(const row of g.runs||[])qLine(detail,new Date(row.started*1000).toLocaleString('ru-RU'),(labels[row.status]||row.status)+(row.code?' · '+row.code:''));
+      detail.append(qNode('small','Только подтверждённые бесплатные модели. Без изменения кода, личности или разрешений.'));sec.append(detail);
+    }
     qFold(root,'Характер и ядро',body=>{for(const [k,v] of Object.entries(data.traits||{}))qMeter(body,queenTraits[k]||k,v);body.append(qNode('small','Заданные параметры образа, не психологические измерения.'));});
     qFold(root,'Подробности развития',body=>qEvolution(body,data.analytics));
     qFold(root,'История развития',body=>{qBond(body,data.bond);const s=qSection(body,'Версии ядра');for(const v of data.versions||[])qLine(s,v.version,v.created);const r=qSection(body,'Рефлексия выбранной роли');for(const [k,v] of Object.entries(data.reflection||{}))qLine(r,({observed:'Событий',completed:'Ответов',errors:'Ошибок',stopped:'Остановлено',address_present:'С обращением',mean_elapsed_ms:'Среднее время (мс)'} as Record<string,string>)[k]||k,v);});

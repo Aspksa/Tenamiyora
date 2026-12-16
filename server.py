@@ -23,6 +23,7 @@ import royal_panel
 import royal_evolution
 import royal_bond
 import royal_voice
+import royal_growth
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -66,6 +67,7 @@ def init():
         royal_evolution.init(c)
         royal_bond.init(c)
         royal_voice.init(c)
+        royal_growth.init(c)
 
 def config():
     with db() as c:
@@ -326,6 +328,10 @@ class Handler(BaseHTTPRequestHandler):
                 opts=composer.options(body)
                 with db() as c:
                     result=royal_panel.response(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30),body.get("known",""))
+            elif self.path=="/api/personality/growth":
+                with db() as c:
+                    royal_growth.set_enabled(c,body.get("enabled"))
+                    result=royal_growth.snapshot(c)
             elif self.path=="/api/personality/style":
                 with db() as c:
                     result={"settings":royal_panel.save_style(c,body)}
@@ -403,6 +409,7 @@ def main():
         return
     with db() as c:
         chatflow.recover(c)
+        royal_growth.recover(c)
     try:
         chatflow.backup(sys.modules[__name__])
     except Exception:
@@ -416,6 +423,14 @@ def main():
             except Exception:
                 logging.exception("SQLite backup failed")
     threading.Thread(target=backup_loop,daemon=True).start()
+    def growth_loop():
+        while True:
+            time.sleep(60)
+            try:
+                royal_growth.run_once(sys.modules[__name__])
+            except Exception:
+                logging.exception('Automatic growth scheduler failed')
+    threading.Thread(target=growth_loop,daemon=True).start()
     restart=False
     try:
         try:

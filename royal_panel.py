@@ -6,6 +6,7 @@ import composer
 import royal_evolution as evolution
 import royal_bond
 import royal_dashboard
+import royal_growth
 import hashlib
 import json
 
@@ -35,6 +36,7 @@ def read(c,tab,agent="",skill="",days=30):
     if tab=="overview":
         data=read(c,"development",agent,skill,days)
         data["traits"]=dict(queen.TRAITS)
+        data["growth"]=royal_growth.snapshot(c)
         return data
     if tab=="tools":
         data=read(c,"agents",agent,skill,days)

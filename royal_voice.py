@@ -5,6 +5,7 @@ from functools import lru_cache
 import royal_dialogue as rd
 import royal_evolution as evolution
 import royal_bond as bond
+import royal_growth as growth
 
 VERSION="10.3"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
@@ -123,12 +124,13 @@ def plan(c,prompt,user_id=None):
         if complexity=="auto" and mode=="work":complexity="technical"
     if mode in ("work","attentive") or config["playfulness"]=="low":humor="off"
     return {"mode":mode,"length":length,"complexity":complexity,"humor":humor,"social_act":act if mode in ("royal","playful","attentive") or act=="opinion" else None,
-            "config":config,"continuation":continuation(s),"correction":correction}
+            "config":config,"continuation":continuation(s),"correction":correction,"growth_rules":growth.active(c,mode,config)}
 
 def store(c,user_id,answer_id,policy):
     c.execute("INSERT OR IGNORE INTO royal_voice_turns(answer_id,source_id,mode,length,complexity,humor) VALUES(?,?,?,?,?,?)",
         (answer_id,user_id,policy["mode"],policy["length"],policy["complexity"],policy["humor"]))
     c.execute("DELETE FROM royal_voice_turns WHERE answer_id IN (SELECT answer_id FROM royal_voice_turns ORDER BY answer_id DESC LIMIT -1 OFFSET 2000)")
+    growth.track(c,answer_id,policy)
 
 def speech_evidence(c,user_id,mode,prompt):
     ceiling=user_id if user_id is not None else 9223372036854775807
@@ -182,6 +184,7 @@ def context(c,prompt,cfg,user_id=None):
     mode=policy["mode"]
     config=dict(policy["config"],length=policy["length"],complexity=policy["complexity"],humor=policy["humor"])
     rules=[RULES[mode],style_text(tuple(sorted(config.items())))]
+    rules.extend(growth.RULES[code] for code,_ in policy.get("growth_rules",[]) if growth.permitted(code,mode,config))
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
     cue=rd.presentation_feedback(prompt)
