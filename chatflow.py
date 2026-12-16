@@ -281,10 +281,11 @@ def start(core,body):
         raise ValueError("Введите сообщение до 16000 символов")
     if body.get("allow_cloud") is not True:
         raise ValueError("Необходимо разрешить облачный запрос")
+    opts=composer.options(body)
     with core.db() as c:
-        existing=c.execute("SELECT j.request_id,m.content FROM chat_jobs j JOIN messages m ON m.id=j.user_id WHERE j.request_id=?",(request_id,)).fetchone()
+        existing=c.execute("SELECT j.request_id,m.content,o.options FROM chat_jobs j JOIN messages m ON m.id=j.user_id LEFT JOIN composer_requests o ON o.request_id=j.request_id WHERE j.request_id=?",(request_id,)).fetchone()
         if existing:
-            if existing["content"]!=prompt.strip():
+            if existing["content"]!=prompt.strip() or (json.loads(existing["options"]) if existing["options"] else composer.options({}))!=opts:
                 raise ValueError("Request ID already used for another message")
             return {"request_id":request_id}
     if not core.CHAT_LOCK.acquire(blocking=False):
@@ -295,14 +296,13 @@ def start(core,body):
         cfg=freefirst.route(core,core.config())
         if not cfg.get("api_key") or not cfg.get("model"):
             raise ValueError("Выберите модель и подключите Cloud.ru")
-        opts=composer.options(body)
         composer.prepare(core,cfg,opts)
         cfg=dict(cfg,_composer=opts)
         CANCEL.clear()
         with core.db() as c:
-            existing=c.execute("SELECT j.request_id,m.content FROM chat_jobs j JOIN messages m ON m.id=j.user_id WHERE j.request_id=?",(request_id,)).fetchone()
+            existing=c.execute("SELECT j.request_id,m.content,o.options FROM chat_jobs j JOIN messages m ON m.id=j.user_id LEFT JOIN composer_requests o ON o.request_id=j.request_id WHERE j.request_id=?",(request_id,)).fetchone()
             if existing:
-                if existing["content"]!=prompt.strip():
+                if existing["content"]!=prompt.strip() or (json.loads(existing["options"]) if existing["options"] else composer.options({}))!=opts:
                     raise ValueError("Request ID already used for another message")
                 core.CHAT_LOCK.release()
                 return {"request_id":request_id}
