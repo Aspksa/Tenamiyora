@@ -73,7 +73,7 @@ def maybe_send(c,now=None,hour=None):
       LEFT JOIN initiative_messages i ON i.message_id=m.id ORDER BY m.id DESC LIMIT 1""").fetchone()
     if not last or last["role"]!="assistant" or last["proactive"] is not None or last["status"] not in (None,"done"):return None
     if last["ts"] is None or now-last["ts"]<IDLE_SECONDS:return None
-    user=c.execute("SELECT content FROM messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 1",(last["id"],)).fetchone()
+    user=c.execute("SELECT content FROM context_messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 1",(last["id"],)).fetchone()
     if not user:return None
     text=rd.clean(user[0])
     if command(text) is not None:return None

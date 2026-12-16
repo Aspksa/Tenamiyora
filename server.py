@@ -141,17 +141,25 @@ def connect_cloud(body):
     models = sorted({m["id"] for m in data["data"] if isinstance(m,dict) and isinstance(m.get("id"),str) and m["id"]})
     cards=model_catalog.catalog(data["data"])
     chat_models, embedding_models = model_catalog.roles(cards)
-    selected = cfg.get("model","")
-    if selected not in chat_models:
-        selected = ""
-    embedding = cfg.get("embedding_model","") if cfg.get("embedding_model","") in embedding_models else ""
-    values={"model":selected,"embedding_model":embedding}
-    if replacing:
-        values["api_key"]=key
-    save_config(values)
     with db() as c:
-        c.execute("INSERT OR REPLACE INTO settings VALUES('model_catalog',?)",(json.dumps({"chat":chat_models,"embedding":embedding_models}),))
-    freefirst.store(sys.modules[__name__],"available_models",{"checked":time.time(),"cards":cards})
+        c.execute("BEGIN IMMEDIATE")
+        current=dict(c.execute("SELECT key,value FROM settings"))
+        if current.get("api_key","")!=cfg.get("api_key",""):
+            raise ValueError("Ключ изменился во время загрузки. Обновите каталог.")
+        selected=current.get("model","")
+        embedding=current.get("embedding_model","")
+        if selected not in chat_models:
+            selected=""
+        if embedding not in embedding_models:
+            embedding=""
+        values={"model":selected,"embedding_model":embedding,
+                "model_catalog":json.dumps({"chat":chat_models,"embedding":embedding_models}),
+                "available_models":json.dumps({"checked":time.time(),"cards":cards},ensure_ascii=False)}
+        if replacing:
+            values["api_key"]=key
+            if key!=current.get("api_key"):
+                c.execute("DELETE FROM settings WHERE key='free_cooldowns'")
+        c.executemany("INSERT OR REPLACE INTO settings VALUES(?,?)",values.items())
     pricing,ranked=freefirst.attach(sys.modules[__name__],cards)
     return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models,"cards":cards,"latency_ms":latency_ms,"favorites":favorites(),"free":freefirst.status(sys.modules[__name__]),"recommended":ranked[0]["id"] if ranked else ""}
 
@@ -201,7 +209,7 @@ def chat(body):
         if not cfg.get("model"):
             raise ValueError("Выберите модель")
         with db() as c:
-            history = [dict(r) for r in c.execute("SELECT role,content FROM (SELECT id,role,content FROM messages ORDER BY id DESC LIMIT 20) ORDER BY id")]
+            history = [dict(r) for r in c.execute("SELECT role,content FROM (SELECT id,role,content FROM context_messages ORDER BY id DESC LIMIT 20) ORDER BY id")]
             notes = [r[0] for r in c.execute("SELECT content FROM memories ORDER BY id DESC LIMIT 10")]
         with db() as c:
             cfg=dict(cfg,_royal_voice=royal_voice.plan(c,prompt))
@@ -296,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("JSON object required")
             if self.path=="/api/composer/upload":
                 result=composer.upload(sys.modules[__name__],body)
+            elif self.path=="/api/composer/cleanup":
+                result=composer.cleanup(sys.modules[__name__],body)
             elif self.path=="/api/composer/discard":
                 result=composer.discard(sys.modules[__name__],body)
             elif self.path=="/api/chat/stop":

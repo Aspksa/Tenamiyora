@@ -212,7 +212,7 @@ def previous_mode(c,user_id):
        LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE v.answer_id<? AND m.role='assistant'
        AND (j.status IS NULL OR j.status='done') ORDER BY v.answer_id DESC LIMIT 1""",(ceiling,)).fetchone()
     if row and row[0] in RULES:return row[0]
-    row=c.execute("SELECT content FROM messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 1",(ceiling,)).fetchone()
+    row=c.execute("SELECT content FROM context_messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 1",(ceiling,)).fetchone()
     return classify(row[0]) if row else "royal"
 
 def plan(c,prompt,user_id=None,opts=None):

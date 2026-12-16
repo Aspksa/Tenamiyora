@@ -170,7 +170,7 @@ def context(c,prompt,user_id=None):
     # Retrieve a few relevant older dialogue excerpts only on explicit return to an earlier topic.
     if user_id and re.search(r"(?i)\b(вспомни|раньше|обсуждали|верн[её]мся|прошлый раз)\b",prompt):
         query=set(re.findall(r"[^\W_]{4,}",clean(prompt)))-{"вспомни","раньше","обсуждали","вернемся","прошлый"}
-        old=c.execute("SELECT id,role,content FROM messages WHERE id<? ORDER BY id DESC LIMIT 300",(max(0,user_id-40),)).fetchall()
+        old=c.execute("SELECT id,role,content FROM context_messages WHERE id<? ORDER BY id DESC LIMIT 300",(max(0,user_id-40),)).fetchall()
         scored=[]
         for r in old:
             text=r["content"][:500]

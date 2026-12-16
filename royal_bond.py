@@ -59,13 +59,13 @@ def search(c,query,before=None,limit=12,role=None,real_only=False):
     joins=" LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN bond_episodes e ON e.source_id=m.id LEFT JOIN soul_turns sa ON sa.answer_id=m.id LEFT JOIN soul_turns su ON su.source_id=m.id"
     try:
         expr=" OR ".join('"'+x+'"' for x in tokens)
-        rows=c.execute("SELECT "+cols+" FROM bond_fts JOIN messages m ON m.id=bond_fts.rowid"+joins+
+        rows=c.execute("SELECT "+cols+" FROM bond_fts JOIN context_messages m ON m.id=bond_fts.rowid"+joins+
           " WHERE bond_fts MATCH ? AND "+where+" ORDER BY bm25(bond_fts),m.id DESC LIMIT 120",
           [expr,ceiling,*role_args]).fetchall()
     except sqlite3.OperationalError:
         rows=[]
     if not rows:
-        for r in c.execute("SELECT "+cols+" FROM messages m"+joins+" WHERE "+where+" ORDER BY m.id DESC LIMIT 3000",[ceiling,*role_args]):
+        for r in c.execute("SELECT "+cols+" FROM context_messages m"+joins+" WHERE "+where+" ORDER BY m.id DESC LIMIT 3000",[ceiling,*role_args]):
             if any(x in rd.clean(r["content"]) for x in tokens):
                 rows.append(r)
                 if len(rows)>=120:break

@@ -189,7 +189,7 @@ const messageCache=new Map<number,Message>();
 const messageNodes=new Map<number,HTMLElement>();
 let oldest=0, loadingOlder=false, moreHistory=true, sending=false, stateBusy=false;
 type Attachment={id:string;name:string;kind:string;size:number;truncated?:boolean};
-let pending:{id:string;text:string;attachments?:string[];skill?:string;agent?:string}|null=null;
+let pending:{id:string;text:string;files?:Attachment[];attachments?:string[];skill?:string;agent?:string}|null=null;
 try{const raw=sessionStorage.getItem('tenamiyora-pending');if(raw){const item=JSON.parse(raw);if(typeof item.id==='string'&&typeof item.text==='string')pending=item;}}catch{}
 function persistPending(){try{if(pending)sessionStorage.setItem('tenamiyora-pending',JSON.stringify(pending));else sessionStorage.removeItem('tenamiyora-pending');}catch{}}
 let revision=-1,active=false,historyMode=false,needRetry=false,generating=false,stopping=false,uploading=false;
@@ -288,7 +288,7 @@ function syncSend(){
   send.title=generating?'Остановить генерацию':'Отправить сообщение в Cloud.ru';send.setAttribute('aria-label',generating?'Остановить':'Отправить');
   send.disabled=generating?stopping:updating||sending||!!pending||active||uploading;
   el('attach-toggle').toggleAttribute('disabled',uploading||sending||!!pending);
-  el('retry-chat').hidden=!pending||!needRetry||sending||active||updating;
+  el('edit-pending').hidden=el('retry-chat').hidden=!pending||!needRetry||sending||active||updating;
 }
 function clearHistory(){
   messageNodes.forEach(node=>node.remove());messageNodes.clear();messageCache.clear();oldest=0;moreHistory=true;
@@ -311,7 +311,8 @@ async function refresh(force=false){
   stateBusy=true;
   try{
     const present=!document.hidden&&document.hasFocus()&&!historyMode&&!sending&&!pending&&!active&&!updating&&!uploading&&!attachments.length&&!el<HTMLTextAreaElement>('prompt').value.trim()&&!document.querySelector('dialog[open]')&&nearBottom(messages.scrollHeight,messages.scrollTop,messages.clientHeight);
-    const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||'',present});
+    const requestId=pending?.id||'';
+    const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:requestId,present});
     active=delta.active;generating=!!delta.generating;if(!generating)stopping=false;
     const anchor=delta.changed||pending?captureScroll():null;
     if(delta.changed){
@@ -324,9 +325,9 @@ async function refresh(force=false){
       revision=delta.revision;
       if(!historyMode)trimHistory(false);
     }
-    if(pending&&delta.request_status&&delta.request_status!=='missing'){
+    if(pending&&pending.id===requestId&&delta.request_status&&delta.request_status!=='missing'){
       pending=null;needRetry=false;persistPending();document.getElementById('optimistic')?.remove();notice('');
-    }else if(pending&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
+    }else if(pending&&pending.id===requestId&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
     syncSend();
     if(anchor)restoreScroll(anchor);else updateJump();
     return delta.changed;
@@ -487,6 +488,28 @@ function setupReading(){
   window.addEventListener('pagehide',saveReading);
   restoreReading();
 }
+async function editPending(){
+  if(!pending||sending||active||updating)return;
+  const draft=pending;
+  sending=true;syncSend();
+  try{
+    const state=await api<Delta>('chat/sync',{since:revision,request_id:draft.id});
+    if(state.active||state.request_status!=='missing'||pending!==draft){
+      schedulePoll(0);return;
+    }
+    const input=el<HTMLTextAreaElement>('prompt');
+    input.value=draft.text+(input.value?'\n'+input.value:'');
+    attachments=draft.files??(draft.attachments||[]).map(id=>({id,name:'Вложение',size:0,kind:'file'}));
+    el<HTMLSelectElement>('skill-select').value=draft.skill||'';
+    el<HTMLSelectElement>('agent-select').value=draft.agent||'';
+    for(const name of ['skill','agent'])el(name+'-toggle').classList.toggle('selected',!!el<HTMLSelectElement>(name+'-select').value);
+    pending=null;needRetry=false;persistPending();
+    document.getElementById('optimistic')?.remove();
+    renderAttachments();resizeComposer();input.focus();
+    notice('Сообщение возвращено в черновик. Перед отправкой проверьте историю.');
+  }catch(error){notice(error);}
+  finally{sending=false;syncSend();}
+}
 async function sendPending(){
   if(!pending||sending||active||updating)return;
   sending=true;needRetry=false;quietPolls=0;schedulePoll(0);syncSend();notice('');
@@ -507,7 +530,7 @@ async function submitChat(){
   if(!text)return;
   if(historyMode)await latest();
   if(historyMode||pending||sending||active)return;
-  pending={id:crypto.randomUUID().replaceAll('-',''),text,attachments:attachments.map(a=>a.id),skill:el<HTMLSelectElement>('skill-select').value,agent:el<HTMLSelectElement>('agent-select').value};persistPending();showPending();
+  pending={id:crypto.randomUUID().replaceAll('-',''),text,files:[...attachments],attachments:attachments.map(a=>a.id),skill:el<HTMLSelectElement>('skill-select').value,agent:el<HTMLSelectElement>('agent-select').value};persistPending();showPending();
   attachments=[];renderAttachments();input.value='';resizeComposer();input.focus({preventScroll:true});messages.scrollTop=messages.scrollHeight;
   await sendPending();
 }
@@ -927,6 +950,17 @@ function setupComposer(){
     if(event.key==='Escape'&&!tools.hidden){setTools(false,true);event.preventDefault();}
   });
   const file=el<HTMLInputElement>('attach-input');
+  el('cleanup-files').onclick=async()=>{
+    setTools(false,true);
+    if(uploading||sending||pending||active)return;
+    if(!confirm('Удалить из локальной базы отправленные вложения и файлы черновиков старше суток, включая другие вкладки? Файлы текущего черновика и текст переписки сохранятся.'))return;
+    uploading=true;syncSend();
+    try{
+      const data=await api<{removed:number}>('composer/cleanup',{confirm:true,attachments:attachments.map(a=>a.id)});
+      notice('Удалено файлов: '+data.removed);
+    }catch(error){notice(error);}
+    finally{uploading=false;syncSend();}
+  };
   for(const button of el('attach-menu').querySelectorAll<HTMLButtonElement>('button[data-kind]'))button.onclick=()=>{file.accept=accepts[button.dataset.kind||'document'];setTools(false,true);file.click();};
   file.onchange=()=>void addFiles(Array.from(file.files||[]));
   for(const name of ['skill','agent'])el<HTMLSelectElement>(name+'-select').onchange=()=>{const selected=el<HTMLSelectElement>(name+'-select').value;el(name+'-toggle').classList.toggle('selected',!!selected);setTools(false);prompt.focus({preventScroll:true});};
@@ -1084,6 +1118,7 @@ async function start(){
   await session();
   current=await api<State>('state?compact=1');
   await refresh(true);showPending();
+  el('edit-pending').onclick=()=>void editPending();
   el('older').onclick=()=>void loadOlder();el('latest').onclick=()=>void latest(true);el('retry-chat').onclick=()=>void sendPending();
   const menu=el('toggle-menu');
   function setMenu(collapsed:boolean){document.body.classList.toggle('menu-collapsed',collapsed);menu.setAttribute('aria-expanded',String(!collapsed));menu.title=collapsed?'Развернуть меню':'Свернуть меню';menu.setAttribute('aria-label',menu.title);}

@@ -92,6 +92,7 @@ def upload(core,body):
     text=text[:12000]
     fid=uuid.uuid4().hex
     with core.db() as c:
+        c.execute("BEGIN IMMEDIATE")
         total=c.execute("SELECT COALESCE(SUM(length(data)),0) FROM composer_files").fetchone()[0]
         if total+len(raw)>128*1024*1024:
             raise ValueError("Локальное хранилище вложений заполнено (128 МБ)")
@@ -159,3 +160,25 @@ def discard(core,body):
             raise ValueError("Вложение уже использовано в диалоге")
         c.execute("DELETE FROM composer_files WHERE id=?",(fid,))
     return {"ok":True}
+
+
+def cleanup(core,body):
+    """Remove completed uploads and abandoned drafts only on explicit request."""
+    keep=options(body)["attachments"]
+    if body.get("confirm") is not True:
+        raise ValueError("Подтвердите очистку вложений")
+    if not core.CHAT_LOCK.acquire(blocking=False):
+        raise ValueError("Дождитесь окончания ответа")
+    try:
+        with core.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM chat_jobs WHERE status='running'").fetchone():
+                raise ValueError("Дождитесь окончания ответа")
+            removed=c.execute("""DELETE FROM composer_files
+                WHERE id NOT IN (?,?,?,?) AND (
+                    created < datetime('now','-1 day') OR EXISTS (
+                        SELECT 1 FROM composer_requests r
+                        WHERE instr(r.options,composer_files.id)>0))""",keep+[""]*(4-len(keep))).rowcount
+            return {"removed":removed}
+    finally:
+        core.CHAT_LOCK.release()

@@ -74,7 +74,7 @@ def context(c,prompt,user_id=None):
     related=[]
     query=set(re.findall(r"[^\W_]{4,}",normalize_intent(prompt)))-STOP
     if user_id and query and it not in ("greeting","playful","selection","continuation"):
-        for r in c.execute("SELECT id,content FROM messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 250",(max(0,user_id-40),)):
+        for r in c.execute("SELECT id,content FROM context_messages WHERE role='user' AND id<? ORDER BY id DESC LIMIT 250",(max(0,user_id-40),)):
             text=r["content"][:350]
             if not queen.safe(text):continue
             score=len(query & set(re.findall(r"[^\W_]{4,}",rd.clean(text))))

@@ -107,7 +107,7 @@ button,dialog { transition:background .18s,border-color .18s; }
 @media(max-width:720px) { :root { --rail:52px; } main { height:auto; } .atlas { min-height:200px; } #soul { max-width:240px; } .chat { height:72dvh; min-height:300px; } }
 
 .history-controls { display:flex; justify-content:space-between; gap:8px; }
-.history-controls button,#retry-chat { font-size:12px;padding:6px 12px; }
+.history-controls button,:is(#retry-chat,#edit-pending) { font-size:12px;padding:6px 12px; }
 .msg.assistant > div:has(p,pre,table,ul,ol,h1,h2,h3,blockquote) { white-space:normal; }
 .msg p { margin:.45em 0; white-space:pre-wrap; }
 .msg h1,.msg h2,.msg h3,.msg h4,.msg h5,.msg h6 { color:var(--light-gold); font-size:1.1em; margin:1em 0 .4em; }
@@ -333,9 +333,9 @@ body.chat-focus #messages { --reading-width:min(82ch,var(--reading-max)); }
 /* Precision Layout — a single right-aligned reading grid. */
 main { grid-template-columns:minmax(230px,var(--chat-split,42%)) minmax(0,1fr); }
 .chat { position:relative; --lane-percent:100%; --lane-position:1; --chat-gutter:0px; --lane:min(100%,max(min(320px,100%),min(var(--reading-max),var(--lane-percent)))); padding:clamp(10px,1.6vw,30px); gap:6px; }
-.chat-reading,.history-controls,#chat-form,#notice,#retry-chat { align-self:flex-start; margin-inline-start:calc((100% - var(--lane))*var(--lane-position)); margin-inline-end:0; }
+.chat-reading,.history-controls,#chat-form,#notice,:is(#retry-chat,#edit-pending) { align-self:flex-start; margin-inline-start:calc((100% - var(--lane))*var(--lane-position)); margin-inline-end:0; }
 .chat-reading { width:var(--lane); min-width:0; }
-.history-controls,#chat-form,#notice,#retry-chat { width:calc(var(--lane) - var(--chat-gutter)); max-width:100%; }
+.history-controls,#chat-form,#notice,:is(#retry-chat,#edit-pending) { width:calc(var(--lane) - var(--chat-gutter)); max-width:100%; }
 #messages { padding:8px 0 24px; width:100%; --chat-gap:24px; --paragraph-gap:.85em; overflow-x:hidden; scrollbar-gutter:stable; }
 .msg.assistant,.msg.assistant.wide-response { width:100%;max-width:100%;align-self:stretch;margin:0;padding:0;line-height:1.75; }
 .msg.user { align-self:flex-end;margin-inline:0;max-width:min(86%,64ch); }

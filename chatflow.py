@@ -42,6 +42,11 @@ def init(c):
       memory_id INTEGER NOT NULL, model TEXT NOT NULL, vector TEXT NOT NULL,
       PRIMARY KEY(memory_id,model)
     );
+    CREATE INDEX IF NOT EXISTS jobs_user ON chat_jobs(user_id);
+    CREATE VIEW IF NOT EXISTS context_messages AS
+      SELECT m.* FROM messages m
+      WHERE NOT EXISTS (SELECT 1 FROM chat_jobs j WHERE j.user_id=m.id AND j.status!='done')
+        AND NOT EXISTS (SELECT 1 FROM chat_jobs j WHERE j.answer_id=m.id AND j.status!='done');
     CREATE INDEX IF NOT EXISTS jobs_answer ON chat_jobs(answer_id);
     CREATE INDEX IF NOT EXISTS jobs_status ON chat_jobs(status);
     """)
@@ -166,9 +171,9 @@ def retrieve(core,prompt,cfg):
 
 def context(core,prompt,cfg,user_id):
     with core.db() as c:
-        rows=c.execute("""SELECT m.role,m.content,COALESCE(sa.domain,su.domain,'unclassified') domain FROM messages m
-          LEFT JOIN chat_jobs j ON j.answer_id=m.id LEFT JOIN soul_turns sa ON sa.answer_id=m.id LEFT JOIN soul_turns su ON su.source_id=m.id
-          WHERE m.id<? AND (j.status IS NULL OR j.status='done')
+        rows=c.execute("""SELECT m.role,m.content,COALESCE(sa.domain,su.domain,'unclassified') domain FROM context_messages m
+          LEFT JOIN soul_turns sa ON sa.answer_id=m.id LEFT JOIN soul_turns su ON su.source_id=m.id
+          WHERE m.id<?
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
@@ -284,8 +289,15 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
             with core.db() as c:
                 c.execute("UPDATE messages SET content=? WHERE id=?",(text,answer_id))
                 c.execute("UPDATE chat_jobs SET status=?,error=? WHERE request_id=?",(status,error,request_id))
-                royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
-                royal_soul.record(c,prompt,text,user_id,answer_id,status,cfg["_royal_voice"],royal_voice.scene_action(prompt,cfg),repaired)
+            try:
+                with core.db() as c:
+                    royal_voice.record_quality(c,prompt,text,answer_id,status,cfg,repaired)
+                    if repaired:
+                        c.execute("UPDATE ui_revision SET revision=revision+1 WHERE id=1")
+                        c.execute("UPDATE message_revision SET revision=(SELECT revision FROM ui_revision WHERE id=1) WHERE message_id=?",(answer_id,))
+                    royal_soul.record(c,prompt,text,user_id,answer_id,status,cfg["_royal_voice"],royal_voice.scene_action(prompt,cfg),repaired)
+            except Exception:
+                core.logging.exception("Unable to record response quality")
             try:
                 with core.db() as c:
                     personality.record(c,request_id,cfg,status,text,(time.monotonic()-started)*1000)

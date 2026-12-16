@@ -62,3 +62,23 @@ test('visible row search is logarithmic',()=>{
   assert.ok(reads<=8);
   assert.equal(first([],0),null);
 });
+
+test('restore only missing requests, retaining files and unsent text',async()=>{
+  const draft={id:'a',text:'original',files:[{id:'file'}],skill:'analysis',agent:'reviewer'};
+  const input={value:'next',focus(){}};
+  const noop=()=>{};
+  const ctx={pending:draft,sending:false,active:false,updating:false,revision:0,
+    syncSend:noop,schedulePoll:noop,persistPending:noop,renderAttachments:noop,resizeComposer:noop,
+    document:{getElementById:()=>null},notice:noop,el:id=>id==='prompt'?input:{classList:{toggle:noop}},
+    api:async()=>({request_status:'done'})};
+  const edit=runInNewContext(source.slice(source.indexOf('async function editPending('),
+    source.indexOf('async function sendPending('))+';editPending',ctx);
+  await edit();
+  assert.equal(ctx.pending,draft);
+  ctx.api=async()=>({request_status:'missing'});
+  await edit();
+  assert.equal(ctx.pending,null);
+  assert.equal(ctx.attachments[0].id,'file');
+  assert.equal(input.value,'original\nnext');
+  assert.equal(ctx.sending,false);
+});

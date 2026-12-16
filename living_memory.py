@@ -129,7 +129,7 @@ def analyze(core,flow,request_id,user_id,prompt,cfg):
         cutoff=c.execute("SELECT id FROM messages ORDER BY id DESC LIMIT 1 OFFSET 25").fetchone()
         old=[]
         if cutoff:
-            old=c.execute("""SELECT m.id,m.role,m.content,COALESCE(a.domain,u.domain,'unclassified') domain FROM messages m
+            old=c.execute("""SELECT m.id,m.role,m.content,COALESCE(a.domain,u.domain,'unclassified') domain FROM context_messages m
               LEFT JOIN soul_turns a ON a.answer_id=m.id LEFT JOIN soul_turns u ON u.source_id=m.id
               WHERE m.id>? AND m.id<=? ORDER BY m.id LIMIT 40""",(summary["through_id"] if summary else 0,cutoff[0])).fetchall()
     status="error"
