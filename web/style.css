@@ -557,3 +557,19 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 .queen-fold{border-bottom:1px solid #302719;padding:4px 10px 8px;min-width:0}.queen-fold>summary{cursor:pointer;color:#ecd7a6;padding:8px 0;font-size:14px}.queen-fold-body{padding:5px 0;display:grid;gap:8px;min-width:0}.queen-fold-body .queen-section{padding:8px}
 .queen-presets,.queen-role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:7px;margin:9px 0}.queen-presets button,.queen-role-card{background:#12100c;border:1px solid #332a1a;border-radius:9px;padding:10px 7px}.queen-presets button[aria-pressed=true],.queen-role-card[aria-pressed=true]{border-color:#b6954c;background:#21190d;color:#ecd7a6}.queen-role-card{display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;overflow-wrap:anywhere}.queen-role-card svg{width:25px;height:25px;color:#d4af57}.queen-role-card strong{font-size:12px}
 @media(max-width:500px){#queen-dialog .queen-tabs{padding:5px 8px}#queen-dialog .queen-tabs button{flex-direction:column;font-size:10px;gap:3px;padding:6px 2px}.queen-hero{gap:9px}.queen-role-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Royal Crown 9.0 — compact observatory, SVG-only metric surfaces. */
+.queen-period-caption{font-size:11px;color:#a99a7c;white-space:nowrap}
+.queen-vitals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.queen-vital{min-width:0;padding:10px 11px;background:linear-gradient(145deg,#16120c,#0c0a08);border-radius:8px;position:relative;overflow:hidden}
+.queen-vital-label{display:flex;align-items:center;gap:6px;color:#b8aa8e;font-size:11px;line-height:1.35;min-height:27px}
+.queen-metric-icon{width:17px;height:17px;flex:none;color:#c9aa65}
+.queen-vital strong{display:block;color:#ecd7a6;font-size:clamp(20px,3vw,30px);font-weight:500;line-height:1.25;font-variant-numeric:tabular-nums;position:relative;z-index:1}
+.queen-spark{display:block;width:100%;height:28px;margin-top:3px}.queen-spark-area{fill:#b6954c18}.queen-spark-line{fill:none;stroke:#d4af57;stroke-width:1.3}
+.queen-main-chart{background:linear-gradient(180deg,#13100a,#090807)}
+.queen-main-chart .queen-trend{max-height:230px}
+.queen-hero-aura{width:min(27%,104px)}.queen-hero{padding:9px 13px}.queen-aura-crown{fill:none;stroke:#e6c982;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+.queen-vitals+.queen-section{margin-top:0}
+#queen-dialog .queen-fold{padding:0 10px 3px}#queen-dialog .queen-fold>summary{font-size:13px;padding:8px 0}
+#queen-dialog .queen-section h3{font-weight:500;letter-spacing:.015em}
+@media(max-width:600px){.queen-vitals{grid-template-columns:repeat(2,minmax(0,1fr))}}

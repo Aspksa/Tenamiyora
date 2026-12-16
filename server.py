@@ -321,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/personality/panel":
                 opts=composer.options(body)
                 with db() as c:
-                    result=royal_panel.read(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30))
+                    result=royal_panel.response(c,body.get("tab","identity"),opts["agent"],opts["skill"],body.get("days",30),body.get("known",""))
             elif self.path=="/api/personality/style":
                 with db() as c:
                     result={"settings":royal_panel.save_style(c,body)}

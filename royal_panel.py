@@ -6,6 +6,8 @@ import composer
 import royal_evolution as evolution
 import royal_bond
 import royal_dashboard
+import hashlib
+import json
 
 TABS={"overview","tools","identity","dialogue","memory","mood","agents","skills","development","goals","settings"}
 
@@ -27,6 +29,7 @@ def save_style(c,body):
     return rd.settings(c)
 
 def read(c,tab,agent="",skill="",days=30):
+    if days==0 and type(days) is int:days=royal_dashboard.auto_period(c)
     royal_dashboard.validate_period(days)
     if tab not in TABS:raise ValueError("Неизвестный раздел")
     if tab=="overview":
@@ -75,3 +78,11 @@ def read(c,tab,agent="",skill="",days=30):
         result["daily"]=[dict(r) for r in c.execute("SELECT substr(created,1,10) day,COUNT(*) total,SUM(kind='done') completed FROM queen_events GROUP BY day ORDER BY day DESC LIMIT 14")][::-1]
         result["strategies"]=[dict(r) for r in c.execute("SELECT code,status FROM queen_strategies ORDER BY code")]
     return result
+
+def response(c,tab,agent="",skill="",days=0,known=""):
+    """Conditional local response: do not transfer the same snapshot repeatedly."""
+    if not isinstance(known,str) or len(known)>64:raise ValueError("Некорректная версия панели")
+    data=read(c,tab,agent,skill,days)
+    revision=hashlib.sha256(json.dumps(data,ensure_ascii=False,sort_keys=True,separators=(",",":")).encode()).hexdigest()
+    if known==revision:return {"revision":revision,"unchanged":True}
+    return dict(data,revision=revision)

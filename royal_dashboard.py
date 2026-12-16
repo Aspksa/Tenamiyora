@@ -3,6 +3,14 @@ from datetime import datetime, timedelta, timezone
 
 PERIODS=(7,30,90)
 
+def auto_period(c,today=None):
+    today=today or datetime.now(timezone.utc).date()
+    count=c.execute("SELECT COUNT(*) FROM royal_experience WHERE created>=? AND created<?",((today-timedelta(days=6)).isoformat(),(today+timedelta(days=1)).isoformat())).fetchone()[0]
+    if count>=14:return 7
+    count=c.execute("SELECT COUNT(*) FROM royal_experience WHERE created>=? AND created<?",((today-timedelta(days=29)).isoformat(),(today+timedelta(days=1)).isoformat())).fetchone()[0]
+    return 30 if count>=5 else 90
+
+
 def validate_period(days):
     if type(days) is not int or days not in PERIODS:
         raise ValueError("Период: 7, 30 или 90 дней")

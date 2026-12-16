@@ -552,7 +552,7 @@ async function addFiles(files:File[]){
   finally{uploading=false;syncSend();el<HTMLInputElement>('attach-input').value='';}
 }
 
-type QueenData={name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
+type QueenData={revision?:string;unchanged?:boolean;name:string;version:string;state:Record<string,any>;traits?:Record<string,number>;dialogue?:any;facts?:any[];counts?:Record<string,number>;memory_count?:number;memories?:any[];roles?:Record<string,string>;selected?:string;usage?:Record<string,number>;reflection?:Record<string,number>;events?:any[];versions?:any[];daily?:any[];strategies?:any[];analytics?:any;bond?:any;dashboard?:any;role_period?:any[];goals?:any[];agent_data?:any;skill_data?:any;graph?:{nodes:any[];links:{a:number;b:number}[]}};
 const queenMood:Record<string,string>={calm:'Спокойная',proud:'Гордая',joy:'Радостная',curious:'Любознательная',serious:'Сосредоточенная',playful:'Игривая',concern:'Внимательная'};
 const queenTraits:Record<string,string>={dignity:'Достоинство',curiosity:'Любознательность',strategy:'Стратегическое мышление',wit:'Остроумие',loyalty:'Преданность',independence:'Самостоятельность',patience:'Терпение'};
 const queenRole:Record<string,string>={'':'Основной',planner:'Планировщик',reviewer:'Критик',writer:'Редактор',developer:'Разработчик',research:'Исследование',code:'Код',writing:'Писатель',analysis:'Анализ',summary:'Обобщение'};
@@ -567,7 +567,7 @@ function qFact(root:HTMLElement,r:any){const item=qNode('article','','queen-fact
 function qAura(root:HTMLElement){
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 220 220');svg.setAttribute('class','queen-aura');svg.setAttribute('aria-hidden','true');
   for(let i=0;i<20;i++){const a=i*Math.PI/10,x=110+Math.sin(a)*98,y=110-Math.cos(a)*98;const path=document.createElementNS(ns,'path');path.setAttribute('d','M110 110 Q'+(110+Math.sin(a+.3)*48)+' '+(110-Math.cos(a+.3)*48)+' '+x+' '+y);path.setAttribute('class','queen-tail');svg.append(path);}
-  const c=document.createElementNS(ns,'circle');c.setAttribute('cx','110');c.setAttribute('cy','110');c.setAttribute('r','35');c.setAttribute('class','queen-aura-core');svg.append(c);root.append(svg);
+  const c=document.createElementNS(ns,'circle');c.setAttribute('cx','110');c.setAttribute('cy','110');c.setAttribute('r','35');c.setAttribute('class','queen-aura-core');svg.append(c);const crown=document.createElementNS(ns,'path');crown.setAttribute('d','M89 99l10 9 11-16 11 16 10-9-5 24H94Z M97 129h26');crown.setAttribute('class','queen-aura-crown');svg.append(crown);root.append(svg);
 }
 function queenPreview(settings:Record<string,string>){
   const you=settings.address==='ты'?'твой':'ваш';
@@ -625,17 +625,34 @@ function qDonut(root:HTMLElement,rows:any[],label:(r:any)=>string){
   rows.forEach((r,i)=>{const share=r.total/total*100,cls=palette[i%palette.length],circle=qSvg('circle',{cx:75,cy:75,r:55,pathLength:100,'stroke-dasharray':share+' '+(100-share),'stroke-dashoffset':-offset,transform:'rotate(-90 75 75)',class:'queen-ring '+cls});qTitle(circle,label(r)+': '+r.total);svg.append(circle);offset+=share;items.push({name:label(r),cls,value:r.total});});
   const number=qSvg('text',{x:75,y:80,'text-anchor':'middle',class:'queen-ring-number'});number.textContent=String(total);svg.append(number);root.append(svg);qLegend(root,items);
 }
-function qDashboard(root:HTMLElement,d:any,mode:string){
-  if(mode==='overview')mode='development';
-  if(!d)return;
-  qKpis(root,d);
-  if(mode==='development'||mode==='identity'){const s=qSection(root,'Активность общения');s.classList.add('queen-wide');qTrend(s,d.series);}
-  if(mode==='development'){const s=qSection(root,'Средняя длительность ответа · мс');s.classList.add('queen-wide');qTrend(s,d.timing,true);s.append(qNode('small','Только завершённые ответы из журнала рефлексии. Пропуски не считаются нулями.'));}
-  if(mode==='mood'||mode==='identity'||mode==='development')qDonut(qSection(root,'Состояния · моделирование'),d.moods,r=>queenMood[r.name]||r.name);
-  if(mode==='development'||mode==='identity')qDonut(qSection(root,'Явные отзывы хозяина'),d.feedback,r=>({positive:'Положительный',negative:'Отрицательный',style:'Стиль'} as Record<string,string>)[r.name]||r.name);
-  if(mode==='identity')qDonut(qSection(root,'Структурированная память · всего'),Object.entries(d.memory).map(([name,total])=>({name,total})),r=>queenCategory[r.name]||r.name);
-}
 
+function qSymbol(name:string){
+  const paths:Record<string,string>={chat:'M4 4h16v13H9l-5 4Z M8 8h8m-8 4h6',memory:'M5 5h14v14H5Z M8 9h8m-8 4h8',check:'m5 12 4 4L19 6',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18m0 4v5l3 2',crown:'m3 7 4 4 5-7 5 7 4-4-2.5 10h-13ZM6 20h12'};
+  const svg=qSvg('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.5,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',class:'queen-metric-icon'});svg.append(qSvg('path',{d:paths[name]||paths.crown}));return svg;
+}
+function qSpark(root:HTMLElement,values:number[]){
+  const svg=qSvg('svg',{viewBox:'0 0 120 30',class:'queen-spark','aria-hidden':'true'}),max=Math.max(1,...values);
+  if(values.length){const points=values.map((v,i)=>(2+i*116/Math.max(1,values.length-1))+','+(28-26*v/max));svg.append(qSvg('polygon',{points:'2,28 '+points.join(' ')+' 118,28',class:'queen-spark-area'}),qSvg('polyline',{points:points.join(' '),class:'queen-spark-line'}));}root.append(svg);
+}
+function qDashboard(root:HTMLElement,d:any,mode:string){
+  if(!d)return;
+  const grid=qNode('div','','queen-vitals queen-wide');
+  const times=d.timing.filter((r:any)=>r.ms!==null&&r.samples>0);
+  const samples=times.reduce((n:number,r:any)=>n+r.samples,0);
+  const mean=samples?times.reduce((n:number,r:any)=>n+r.ms*r.samples,0)/samples/1000:null;
+  const facts=Object.values(d.memory||{}).reduce((n:number,v)=>n+Number(v||0),0);
+  for(const item of [{name:'Сообщения',value:d.message_count,icon:'chat',series:null},{name:'Записи памяти',value:d.memory_count,icon:'memory',series:null},{name:'Завершено за период',value:d.totals.completed,icon:'check',series:d.series.map((r:any)=>r.completed)},{name:'Среднее время ответа',value:mean===null?'—':mean.toFixed(1)+' с',icon:'clock',series:null}]){
+    const card=qNode('div','','queen-vital');const label=qNode('div','','queen-vital-label');label.append(qSymbol(item.icon),qNode('span',item.name));card.append(label,qNode('strong',typeof item.value==='number'?item.value.toLocaleString('ru-RU'):String(item.value)));if(item.series)qSpark(card,item.series);grid.append(card);
+  }
+  root.append(grid);
+  const activity=qSection(root,'Активность общения');activity.classList.add('queen-wide','queen-main-chart');qTrend(activity,d.series);
+  const status=qSection(root,'Результаты ответов');qDonut(status,[{name:'Завершено',total:d.totals.completed},{name:'Ошибки',total:d.totals.errors},{name:'Остановлено',total:d.totals.stopped},{name:'Другое',total:Math.max(0,d.totals.total-d.totals.completed-d.totals.errors-d.totals.stopped)}].filter(r=>r.total>0),r=>r.name);
+  const memory=qSection(root,'Память · структура');qDonut(memory,Object.entries(d.memory).map(([name,total])=>({name,total})),r=>queenCategory[r.name]||r.name);if(facts)memory.append(qNode('small','Структурированные сведения, не дубликат счётчика долговременной памяти.'));
+  qFold(root,'Дополнительная аналитика',body=>{const time=qSection(body,'Длительность ответов · мс');qTrend(time,d.timing,true);time.append(qNode('small','Среднее по завершённым ответам. Пропуски не равны нулю.'));
+    qDonut(qSection(body,'Моделируемые состояния'),d.moods,r=>queenMood[r.name]||r.name);
+    qDonut(qSection(body,'Отзывы хозяина'),d.feedback,r=>({positive:'Положительный',negative:'Отрицательный',style:'Стиль'} as Record<string,string>)[r.name]||r.name);
+    body.append(qNode('small','UTC: '+d.start+' — '+d.end+'. Данные ограничены объёмом локальных журналов.'));});
+}
 function qBars(root:HTMLElement,rows:any[],label:(r:any)=>string){
   const max=Math.max(1,...rows.map(r=>Number(r.total)||0));
   if(!rows.length)root.append(qNode('p','Пока нет событий.'));
@@ -682,7 +699,7 @@ function qEvolution(root:HTMLElement,data:any){
   history.append(qNode('small','Статистика отражает наблюдаемые события, а не качество решений или IQ.'));
 }
 let queenTab='overview',queenRequest=0,queenSaving=false,queenData:QueenData|null=null;
-let queenRenderKey='';
+let queenRenderKey='',queenRevision='';
 
 function qFold(root:HTMLElement,title:string,build:(body:HTMLElement)=>void){
   const fold=qNode('details','','queen-fold queen-wide'),summary=qNode('summary',title),body=qNode('div','','queen-fold-body');fold.append(summary,body);root.append(fold);
@@ -708,10 +725,10 @@ function renderQueen(data:QueenData){
   if(queenTab==='overview'){
     const hero=qSection(root,'Королева');hero.classList.add('queen-hero','queen-wide');
     const image=qNode('div','','queen-hero-aura');qAura(image);
-    const info=qNode('div','','queen-hero-info');info.append(qNode('small','Тэнамийора · 20 хвостов'),qNode('h3',queenMood[state.mood]||'Состояние не определено'),qNode('p','Локальная личность · моделируемое состояние'));qMeter(info,'Интенсивность',state.intensity);hero.append(image,info);
+    const info=qNode('div','','queen-hero-info');info.append(qNode('small','20 хвостов · моделируемое состояние'),qNode('h3',queenMood[state.mood]||'Состояние не определено'));qMeter(info,'Интенсивность',state.intensity);hero.append(image,info);
     qDashboard(root,data.dashboard,'overview');
     qFold(root,'Характер и ядро',body=>{for(const [k,v] of Object.entries(data.traits||{}))qMeter(body,queenTraits[k]||k,v);body.append(qNode('small','Заданные параметры образа, не психологические измерения.'));});
-    qFold(root,'Модели, навыки и опыт',body=>qEvolution(body,data.analytics));
+    qFold(root,'Подробности развития',body=>qEvolution(body,data.analytics));
     qFold(root,'История развития',body=>{qBond(body,data.bond);const s=qSection(body,'Версии ядра');for(const v of data.versions||[])qLine(s,v.version,v.created);const r=qSection(body,'Рефлексия выбранной роли');for(const [k,v] of Object.entries(data.reflection||{}))qLine(r,({observed:'Событий',completed:'Ответов',errors:'Ошибок',stopped:'Остановлено',address_present:'С обращением',mean_elapsed_ms:'Среднее время (мс)'} as Record<string,string>)[k]||k,v);});
   }else if(queenTab==='dialogue'){
     const config=data.dialogue.settings as Record<string,string>,s=qSection(root,'Манера общения');s.classList.add('queen-wide');
@@ -719,7 +736,7 @@ function renderQueen(data:QueenData){
     const presets=[['Автоматически',{adaptation:'auto',length:'auto',complexity:'auto',humor:'balanced',warmth:'balanced'}],['Рабочая',{adaptation:'auto',length:'short',complexity:'technical',humor:'off',warmth:'reserved'}],['Дружеская',{adaptation:'auto',length:'auto',complexity:'auto',humor:'playful',warmth:'warm'}]] as [string,Record<string,string>][];
     const grid=qNode('div','','queen-presets');for(const [label,settings] of presets){const b=qNode('button',label) as HTMLButtonElement;b.type='button';b.setAttribute('aria-pressed',String(Object.entries(settings).every(([k,v])=>config[k]===v)));b.onclick=()=>void saveQueenStyle({settings});grid.append(b);}s.append(grid,qNode('p',queenPreview(config),'queen-preview'),qNode('small','Локальный пример, не ответ модели.'));
     qFold(root,'Точные настройки',body=>{for(const [key,field] of Object.entries(queenFields)){const label=qNode('label','','queen-setting');const select=document.createElement('select');select.setAttribute('aria-label',field.label);for(const [value,name] of field.options){const op=document.createElement('option');op.value=value;op.textContent=name;select.append(op);}select.value=config[key];select.onchange=()=>void saveQueenStyle({settings:{[key]:select.value}});label.append(qNode('span',field.label),select);body.append(label);}const reset=qNode('button','Восстановить стиль') as HTMLButtonElement;reset.type='button';reset.onclick=()=>void saveQueenStyle({reset:true});body.append(reset);});
-    const d=qSection(root,'Речевые привычки · последние 20 событий');qLine(d,'Повторяющиеся вступления',data.dialogue.stats.repeated_openings);qLine(d,'Сохранённые шутки',data.dialogue.stats.remembered_jokes);for(const phrase of data.dialogue.stats.repeated_phrases)d.append(qNode('p',phrase));
+    qFold(root,'Речевые привычки',d=>{qLine(d,'Повторяющиеся вступления',data.dialogue.stats.repeated_openings);qLine(d,'Сохранённые шутки',data.dialogue.stats.remembered_jokes);for(const phrase of data.dialogue.stats.repeated_phrases)d.append(qNode('p',phrase));});
   }else if(queenTab==='memory'){
     const s=qSection(root,'Память');qLine(s,'Записей долговременной памяти',data.memory_count||0);qLine(s,'Активные структурированные сведения',data.counts?.active||0);if(data.graph)qMemoryGraph(s,data.graph);
     qBond(root,data.bond,true);
@@ -737,11 +754,14 @@ async function loadQueen(force=false,silent=false){
   const dialog=el<HTMLDialogElement>('queen-dialog');if(!dialog.open)return;
   const id=++queenRequest,tab=queenTab;queenPending++;if(!silent)el('queen-status').textContent='Загрузка…';
   try{
-    const data=await api<QueenData>('personality/panel',{tab,agent:el<HTMLSelectElement>('agent-select').value,skill:el<HTMLSelectElement>('skill-select').value,days:Number(el<HTMLSelectElement>('queen-period').value)});
+    const data=await api<QueenData>('personality/panel',{tab,agent:el<HTMLSelectElement>('agent-select').value,skill:el<HTMLSelectElement>('skill-select').value,days:Number(el<HTMLSelectElement>('queen-period').value),known:force?'':queenRevision});
     if(id!==queenRequest||!dialog.open)return;
-    const key=tab+JSON.stringify(data);queenData=data;el('queen-name').textContent=data.name;
+    if(data.unchanged){el('queen-status').textContent=el<HTMLInputElement>('queen-auto').checked?'Авто · без изменений':'Локально · без изменений';return;}
+    queenRevision=data.revision||'';
+    const key=tab+queenRevision;queenData=data;el('queen-name').textContent=data.name;
     if(force||key!==queenRenderKey||!el('queen-content').childElementCount){renderQueen(data);queenRenderKey=key;}
-    el('queen-status').textContent=(el<HTMLInputElement>('queen-auto').checked?'Авто · ':'Локально · ')+new Date().toLocaleTimeString('ru-RU');
+    el('queen-status').textContent=el<HTMLInputElement>('queen-auto').checked?'Автоматически':'Локально';
+    el('queen-period-caption').textContent=data.dashboard?data.dashboard.days+' дней':'';
     dialog.dataset.mood=data.state.mood;el('queen-toggle').dataset.mood=data.state.mood;
   }catch(e){if(id===queenRequest&&dialog.open)notice(e,'queen-status');}finally{queenPending--;}
 }
@@ -757,12 +777,12 @@ async function saveQueenStyle(body:unknown){
 function setupQueen(){
   const dialog=el<HTMLDialogElement>('queen-dialog'),toggle=el('queen-toggle'),full=el('queen-full');
   const auto=el<HTMLInputElement>('queen-auto'),period=el<HTMLSelectElement>('queen-period');
-  try{auto.checked=localStorage.getItem('tenamiyora-queen-auto')!=='0';const saved=localStorage.getItem('tenamiyora-queen-period');if(saved&&['7','30','90'].includes(saved))period.value=saved;}catch{}
+  try{auto.checked=localStorage.getItem('tenamiyora-queen-auto')!=='0';const saved=localStorage.getItem('tenamiyora-queen-period');if(saved&&['0','7','30','90'].includes(saved))period.value=saved;}catch{}
   let liveTimer=0;
   function stopLive(){clearTimeout(liveTimer);liveTimer=0;}
   function scheduleLive(){stopLive();if(!dialog.open||document.hidden||!auto.checked)return;liveTimer=window.setTimeout(async()=>{if(dialog.open&&!document.hidden&&auto.checked&&!queenSaving&&!queenPending&&['overview','tools'].includes(queenTab)&&!el('queen-content').contains(document.activeElement)&&!el('queen-content').querySelector('details[open]'))await loadQueen(false,true);scheduleLive();},6000);}
   auto.onchange=()=>{try{localStorage.setItem('tenamiyora-queen-auto',auto.checked?'1':'0');}catch{}scheduleLive();};
-  period.onchange=()=>{try{localStorage.setItem('tenamiyora-queen-period',period.value);}catch{}if(!queenSaving)void loadQueen();};
+  period.onchange=()=>{try{localStorage.setItem('tenamiyora-queen-period',period.value);}catch{}if(!queenSaving){queenRevision='';void loadQueen();}};
   document.addEventListener('visibilitychange',scheduleLive);
   let geometry={w:840,h:690,x:0,y:0},maximized=false;
   try{const saved=JSON.parse(localStorage.getItem('tenamiyora-queen-window')||'null');if(saved&&['w','h','x','y'].every(k=>typeof saved[k]==='number'&&Number.isFinite(saved[k])))geometry=saved;}catch{}
@@ -774,7 +794,7 @@ function setupQueen(){
     dialog.style.width=w+'px';dialog.style.height=h+'px';dialog.style.setProperty('--queen-x',x+'px');dialog.style.setProperty('--queen-y',y+'px');
     if(save)try{localStorage.setItem('tenamiyora-queen-window',JSON.stringify(geometry));}catch{}
   }
-  toggle.onclick=()=>{if(dialog.open)return;dialog.showModal();toggle.setAttribute('aria-expanded','true');queenRenderKey='';queenData=null;el('queen-content').replaceChildren();apply();void loadQueen();scheduleLive();};
+  toggle.onclick=()=>{if(dialog.open)return;dialog.showModal();toggle.setAttribute('aria-expanded','true');queenRenderKey='';queenRevision='';queenData=null;el('queen-content').replaceChildren();apply();void loadQueen();scheduleLive();};
   el('queen-close').onclick=()=>dialog.close();
   dialog.addEventListener('close',()=>{stopLive();queenRequest++;toggle.setAttribute('aria-expanded','false');toggle.focus({preventScroll:true});});
   dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
@@ -782,7 +802,7 @@ function setupQueen(){
   full.onclick=()=>{maximized=!maximized;full.setAttribute('aria-pressed',String(maximized));apply();};
   el('queen-refresh').onclick=()=>{if(!queenSaving)void loadQueen();};
   for(const button of dialog.querySelectorAll<HTMLButtonElement>('[data-queen-tab]'))button.onclick=()=>{
-    if(queenSaving)return;queenTab=button.dataset.queenTab!;period.disabled=!['overview','tools'].includes(queenTab);for(const b of dialog.querySelectorAll('[data-queen-tab]'))b.setAttribute('aria-pressed',String(b===button));el('queen-content').replaceChildren();el('queen-content').scrollTop=0;queenData=null;void loadQueen();
+    if(queenSaving)return;queenTab=button.dataset.queenTab!;queenRevision='';period.disabled=!['overview','tools'].includes(queenTab);for(const b of dialog.querySelectorAll('[data-queen-tab]'))b.setAttribute('aria-pressed',String(b===button));el('queen-content').replaceChildren();el('queen-content').scrollTop=0;queenData=null;void loadQueen();
   };
   window.addEventListener('resize',()=>{if(dialog.open)apply();},{passive:true});
   for(const [id,kind] of [['queen-drag','move'],['queen-resize','resize']]){
