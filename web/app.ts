@@ -200,6 +200,53 @@ let loadedModels:string[]=[];
 let savedModel='';
 const embedding=el<HTMLSelectElement>('embedding-model');
 let savedEmbedding='';
+
+type ModelCard={id:string;role:string;role_source:string;features:string[];context:number|null;developer:string;provider:string;docs_date:string;free_preview:boolean;free_snapshot_current:boolean};
+let cards:ModelCard[]=[],favoritesSet=new Set<string>(),catalogFilter='all',favoriteBusy=false,chatIds:string[]=[],embeddingIds:string[]=[];
+const roles:Record<string,string>={llm:'Диалог',embedding:'Embeddings',rerank:'Rerank',ocr:'OCR',stt:'Распознавание речи',tts:'Синтез речи',guard:'Защита',image:'Изображения',video:'Видео',unknown:'Тип не определён'};
+const features:Record<string,string>={reasoning:'Рассуждения',tools:'Function Calling',json:'JSON',vision:'Зрение',audio:'Аудио',video:'Видео',web:'Веб-поиск',image:'Генерация изображений'};
+function node(tag:string,text:string,cls=''){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;}
+function renderCatalog(){
+  const target=el('catalog-cards');target.replaceChildren();
+  const search=el<HTMLInputElement>('catalog-search').value.trim().toLowerCase();
+  const role=el<HTMLSelectElement>('catalog-role').value;
+  const filtered=cards.filter(c=>(role==='all'||role===c.role)&&(!search||[c.id,c.developer,roles[c.role],...c.features.map(x=>features[x]||x)].join(' ').toLowerCase().includes(search))&&(catalogFilter!=='fav'||favoritesSet.has(c.id))&&(catalogFilter!=='free'||c.free_snapshot_current));
+  filtered.sort((a,b)=>Number(favoritesSet.has(b.id))-Number(favoritesSet.has(a.id))||a.id.localeCompare(b.id));
+  el('catalog-count').textContent=filtered.length+' / '+cards.length+' моделей';
+  if(!filtered.length)target.append(node('p',catalogFilter==='free'?'Нет подтверждённых бесплатных моделей в доступном каталоге. Проверьте актуальные тарифы Cloud.ru.':'Модели не найдены','cloud-hint'));
+  for(const card of filtered){
+    const row=node('article','','model-card');
+    const head=node('div','','model-card-head');
+    const title=node('strong',card.id);
+    const star=node('button',favoritesSet.has(card.id)?'★':'☆','model-star') as HTMLButtonElement;
+    star.type='button';star.title=favoritesSet.has(card.id)?'Убрать из избранного':'В избранное';star.setAttribute('aria-label',star.title+' '+card.id);star.setAttribute('aria-pressed',String(favoritesSet.has(card.id)));star.disabled=favoriteBusy;
+    star.onclick=async()=>{if(favoriteBusy)return;favoriteBusy=true;renderCatalog();try{const result=await api<{favorites:string[]}>('cloud/favorite',{model:card.id,enabled:!favoritesSet.has(card.id)});favoritesSet=new Set(result.favorites);}catch(e){notice(e,'settings-notice');}finally{favoriteBusy=false;renderCatalog();}};
+    head.append(title,star);row.append(head);
+    row.append(node('div',[roles[card.role]||card.role,card.developer,card.provider].filter(Boolean).join(' · '),'model-meta'));
+    if(card.context)row.append(node('div','Контекст: '+card.context.toLocaleString('ru-RU')+' токенов','model-meta'));
+    const tags=node('div','','model-tags');
+    for(const feature of card.features)tags.append(node('span',features[feature]||feature));
+    if(card.free_snapshot_current)tags.append(node('span','Бесплатно · Preview · '+card.docs_date,'free-tag'));
+    else if(card.free_preview)tags.append(node('span','Preview: ранее бесплатно ('+card.docs_date+'), тариф уточнить'));
+    if(tags.childNodes.length)row.append(tags);
+    row.append(node('div',card.role_source==='api'?'Тип: метаданные API':card.role_source==='docs'?'Тип: документация '+card.docs_date:card.role_source==='name'?'Тип предположительный, по названию':'Назначение не подтверждено','model-meta'));
+    const isChat=chatIds.includes(card.id),isEmb=embeddingIds.includes(card.id);
+    if(isChat||isEmb){
+      const selected=isChat?savedModel===card.id:savedEmbedding===card.id;
+      const choose=node('button',selected?'Выбрана':isChat?'Выбрать для чата':'Выбрать для памяти','model-select') as HTMLButtonElement;
+      choose.type='button';choose.disabled=selected||cloudBusy;
+      choose.onclick=()=>{if(cloudBusy)return;const field=isChat?model:embedding;field.value=card.id;field.dispatchEvent(new Event('change'));};
+      row.append(choose);
+    }
+    target.append(row);
+  }
+}
+function selectCatalog(filter:string){
+  catalogFilter=filter;
+  for(const id of ['all','free','fav'])el('catalog-'+id).setAttribute('aria-pressed',String(id===filter));
+  renderCatalog();
+}
+
 function renderEmbedding(ids:string[],selected:string){
   embedding.replaceChildren(new Option('Выключена · локальный поиск',''));
   for(const id of ids)embedding.append(new Option(id,id));
@@ -222,21 +269,23 @@ function renderModels(ids:string[],selected:string){
 async function loadCloud(newKey?:string){
   if(cloudBusy)return;
   cloudBusy=true;key.disabled=true;model.disabled=true;embedding.disabled=true;
-  notice('Загрузка моделей…','settings-notice');
+  notice('Загрузка моделей…','settings-notice');el('api-latency').textContent='Измерение…';
   try{
-    const result=await api<{models:string[];model:string;embedding_model:string;chat_models:string[];embedding_models:string[]}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
+    const result=await api<{models:string[];model:string;embedding_model:string;chat_models:string[];embedding_models:string[];cards:ModelCard[];latency_ms:number;favorites:string[]}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
     savedModel=result.model;savedEmbedding=result.embedding_model||'';
     renderEmbedding(result.embedding_models,savedEmbedding);
     if(newKey!==undefined)key.value='';
     key.placeholder='Ключ сохранён · вставьте новый для замены';
     el('open-cloud').classList.add('configured');
     renderModels(result.chat_models,savedModel);
+    cards=result.cards;chatIds=result.chat_models;embeddingIds=result.embedding_models;favoritesSet=new Set(result.favorites);
+    el('catalog-area').hidden=false;el('api-latency').textContent='API: '+result.latency_ms+' мс';renderCatalog();
     notice(result.models.length?'Доступно моделей: '+result.models.length:'Нет доступных моделей','settings-notice');
   }catch(error){
-    notice(error,'settings-notice');
+    notice(error,'settings-notice');el('api-latency').textContent='Ошибка проверки';
     if(newKey!==undefined)key.focus();
   }finally{
-    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;embedding.disabled=false;
+    cloudBusy=false;key.disabled=false;model.disabled=!loadedModels.length;embedding.disabled=false;renderCatalog();
   }
 }
 function scheduleKey(){
@@ -258,7 +307,7 @@ async function openCloud(){
       key.placeholder='Ключ сохранён · вставьте новый для замены';
       if(!key.value.trim()&&!cloudBusy)await loadCloud();
     }else{
-      renderModels([],'');renderEmbedding([],'');embedding.disabled=true;
+      renderModels([],'');renderEmbedding([],'');embedding.disabled=true;el('catalog-area').hidden=true;
       if(!key.value.trim())notice('Вставьте ключ для подключения','settings-notice');
     }
   }catch(error){notice(error,'settings-notice');}
@@ -317,6 +366,10 @@ async function start(){
   key.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(keyTimer);const value=key.value.trim();if(value)void loadCloud(value);}});
   key.addEventListener('blur',()=>{if(key.value.trim()&&!cloudBusy){clearTimeout(keyTimer);void loadCloud(key.value.trim());}});
   dialog.addEventListener('close',()=>{if(key.value.trim()&&!cloudBusy){clearTimeout(keyTimer);void loadCloud(key.value.trim());}});
+  el('catalog-search').addEventListener('input',renderCatalog);
+  el('catalog-role').addEventListener('change',renderCatalog);
+  for(const id of ['all','free','fav'])el('catalog-'+id).onclick=()=>selectCatalog(id);
+  el('catalog-refresh').onclick=()=>void loadCloud();
   model.onchange=async()=>{
     if(cloudBusy||!model.value)return;
     const selected=model.value;
@@ -328,7 +381,7 @@ async function start(){
     }catch(error){
       model.value=savedModel;
       notice(error,'settings-notice');
-    }finally{cloudBusy=false;model.disabled=!loadedModels.length;key.disabled=false;}
+    }finally{cloudBusy=false;model.disabled=!loadedModels.length;key.disabled=false;renderCatalog();}
   };
   embedding.onchange=async()=>{
     if(cloudBusy)return;
@@ -336,7 +389,7 @@ async function start(){
     cloudBusy=true;embedding.disabled=true;key.disabled=true;model.disabled=true;
     try{await api('settings',{embedding_model:selected});savedEmbedding=selected;notice(selected?'Семантическая память включена':'Локальный поиск','settings-notice');}
     catch(error){embedding.value=savedEmbedding;notice(error,'settings-notice');}
-    finally{cloudBusy=false;embedding.disabled=false;key.disabled=false;model.disabled=!loadedModels.length;}
+    finally{cloudBusy=false;embedding.disabled=false;key.disabled=false;model.disabled=!loadedModels.length;renderCatalog();}
   };
   el<HTMLFormElement>('chat-form').onsubmit=e=>{e.preventDefault();if(!busy)void submitChat();};
   el('prompt').addEventListener('keydown',e=>{const event=e as KeyboardEvent;if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!busy)void submitChat();}});

@@ -156,3 +156,26 @@ dialog label { font-size:13px; font-weight:500; }
 #cloud-panel select { font-size:14px; line-height:1.5; }
 #settings-notice,#update-notice,.cloud-hint,.update-source { line-height:1.65; }
 @media(max-width:720px) { .chat { padding:16px 12px; } .msg.user { max-width:92%; } #messages { gap:20px; } }
+
+/* Cloud model browser, same local typography and black/gold palette. */
+#dialog { width:min(94vw,700px); }
+#catalog-area { display:flex; flex-direction:column; gap:12px; border-top:1px solid var(--line); padding-top:14px; }
+.catalog-heading,.model-card-head { display:flex;align-items:center;justify-content:space-between;gap:12px; }
+.catalog-heading h3 { margin:0;font-size:16px;font-weight:600; }
+#api-latency,#catalog-count,.model-meta { color:var(--muted);font-size:12px;line-height:1.55; }
+.catalog-toolbar { display:grid;grid-template-columns:1fr minmax(100px,160px);gap:8px; }
+.catalog-toolbar input { min-width:0;width:100%; }
+.catalog-tabs { display:flex;gap:6px;flex-wrap:wrap; }
+.catalog-tabs button { font-size:12px;padding:7px 10px; }
+.catalog-tabs button[aria-pressed="true"] { border-color:var(--gold);color:var(--light-gold);background:#20180b; }
+#catalog-refresh { margin-left:auto; }
+#catalog-cards { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;max-height:42vh;overflow:auto;scrollbar-color:#66502c transparent; }
+.model-card { min-width:0;display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:12px;background:#0d0b08;padding:12px;overflow-wrap:anywhere; }
+.model-card-head strong { font-size:14px;font-weight:600;color:var(--text); }
+.model-star { border:0;background:transparent;padding:4px;font-size:20px;line-height:1.2;flex-shrink:0; }
+.model-tags { display:flex;gap:5px;flex-wrap:wrap; }
+.model-tags span { border:1px solid #392e1b;border-radius:6px;font-size:11px;padding:2px 6px;color:var(--muted); }
+.model-tags .free-tag { color:var(--light-gold);border-color:#66502c; }
+.model-select { margin-top:auto;align-self:stretch;font-size:12px;padding:7px; }
+#catalog-area a { color:var(--gold); }
+@media(max-width:500px){ .catalog-toolbar { grid-template-columns:1fr; } #catalog-cards { max-height:35vh; } }

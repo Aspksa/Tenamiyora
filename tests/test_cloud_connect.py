@@ -16,7 +16,11 @@ class CloudConnectTests(unittest.TestCase):
     def test_auto_connect(self):
         server.save_config({"api_key":"old","model":"b"})
         with patch.object(server,"cloud",return_value={"data":[{"id":"b"},{"id":"a"},{"id":"b"}]}) as request:
-            self.assertEqual(server.connect_cloud({"api_key":"new"}),{"models":["a","b"],"model":"b","embedding_model":"","chat_models":["a","b"],"embedding_models":[]})
+            result=server.connect_cloud({"api_key":"new"})
+            self.assertEqual(result["models"],["a","b"])
+            self.assertEqual(result["model"],"b")
+            self.assertEqual(result["chat_models"],["a","b"])
+            self.assertGreaterEqual(result["latency_ms"],0)
             request.assert_called_once_with("/models",key="new")
         self.assertEqual(server.config()["api_key"],"new")
 
@@ -31,7 +35,9 @@ class CloudConnectTests(unittest.TestCase):
     def test_saved_key_loads_models(self):
         server.save_config({"api_key":"old","model":"gone"})
         with patch.object(server,"cloud",return_value={"data":[{"id":"a"}]}):
-            self.assertEqual(server.connect_cloud({}),{"models":["a"],"model":"","embedding_model":"","chat_models":["a"],"embedding_models":[]})
+            result=server.connect_cloud({})
+            self.assertEqual(result["models"],["a"])
+            self.assertEqual(result["model"],"")
         self.assertEqual(server.config()["model"],"")
 
 if __name__=="__main__":

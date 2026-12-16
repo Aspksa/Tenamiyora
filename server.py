@@ -12,6 +12,8 @@ import subprocess
 import sys
 import updater
 import chatflow
+import model_catalog
+import time
 from pathlib import Path
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -95,11 +97,14 @@ def connect_cloud(body):
     if not isinstance(key,str) or not key.strip() or len(key)>4096 or any(ord(ch)<32 for ch in key):
         raise ValueError("Введите корректный API-ключ")
     key = key.strip()
+    started=time.perf_counter()
     data = cloud("/models",key=key)
+    latency_ms=round((time.perf_counter()-started)*1000)
     if not isinstance(data,dict) or not isinstance(data.get("data"),list):
         raise ValueError("Cloud.ru вернул неверный список моделей")
     models = sorted({m["id"] for m in data["data"] if isinstance(m,dict) and isinstance(m.get("id"),str) and m["id"]})
-    chat_models, embedding_models = chatflow.model_roles(data["data"])
+    cards=model_catalog.catalog(data["data"])
+    chat_models, embedding_models = model_catalog.roles(cards)
     selected = cfg.get("model","")
     if selected not in chat_models:
         selected = ""
@@ -110,7 +115,33 @@ def connect_cloud(body):
     save_config(values)
     with db() as c:
         c.execute("INSERT OR REPLACE INTO settings VALUES('model_catalog',?)",(json.dumps({"chat":chat_models,"embedding":embedding_models}),))
-    return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models}
+    return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models,"cards":cards,"latency_ms":latency_ms,"favorites":favorites()}
+
+def favorites():
+    try:
+        values=json.loads(config().get("model_favorites","[]"))
+        return [v for v in values if isinstance(v,str)] if isinstance(values,list) else []
+    except (ValueError,TypeError):
+        return []
+
+def set_favorite(body):
+    mid=body.get("model")
+    enabled=body.get("enabled")
+    if not isinstance(mid,str) or not mid or len(mid)>512 or type(enabled) is not bool:
+        raise ValueError("Invalid favorite")
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        row=c.execute("SELECT value FROM settings WHERE key='model_favorites'").fetchone()
+        values=set(json.loads(row[0])) if row else set()
+        if enabled:
+            values.add(mid)
+        else:
+            values.discard(mid)
+        if len(values)>500:
+            raise ValueError("Не более 500 избранных моделей")
+        result=sorted(values)
+        c.execute("INSERT INTO settings VALUES('model_favorites',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",(json.dumps(result,ensure_ascii=False),))
+    return {"favorites":result}
 
 def add_memory(body):
     note = str(body.get("content","")).strip()
@@ -242,6 +273,8 @@ class Handler(BaseHTTPRequestHandler):
             elif self.path=="/api/cloud/status":
                 cfg=config()
                 result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model",""),"embedding_model":cfg.get("embedding_model","")}
+            elif self.path=="/api/cloud/favorite":
+                result=set_favorite(body)
             elif self.path=="/api/cloud/connect":
                 result=connect_cloud(body)
             elif self.path=="/api/settings":
