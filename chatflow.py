@@ -14,6 +14,7 @@ import personality
 import queen
 import royal_dialogue
 import royal_evolution
+import royal_bond
 
 CANCEL=threading.Event()
 class Stopped(Exception):
@@ -166,7 +167,7 @@ def context(core,prompt,cfg,user_id):
           ORDER BY m.id DESC LIMIT 40""",(user_id,)).fetchall()
         profile=c.execute("SELECT summary FROM memory_profile WHERE id=1").fetchone()
         summary=c.execute("SELECT summary FROM context_summary WHERE id=1").fetchone()
-        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt,user_id)+royal_evolution.context(c,prompt,user_id)
+        reflection=personality.reflection_context(c,cfg)+queen.context(c,prompt,cfg)+royal_dialogue.context(c,prompt)+royal_evolution.context(c,prompt)+royal_bond.context(c,prompt,user_id)
     history=[]
     remaining=24000
     for row in rows:
@@ -272,6 +273,7 @@ def worker(core,request_id,user_id,answer_id,prompt,cfg):
                     queen.record(c,request_id,cfg,status,prompt,user_id)
                     royal_dialogue.record(c,request_id,prompt,text,user_id,answer_id,status)
                     royal_evolution.record(c,request_id,prompt,text,user_id,answer_id,status,cfg)
+                    royal_bond.record(c,prompt,user_id,answer_id,status)
             except Exception:
                 core.logging.exception("Unable to record personality experience")
         except Exception:

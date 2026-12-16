@@ -521,3 +521,5 @@ body.chat-focus main { height:100dvh; grid-template-rows:minmax(0,1fr); }
 @keyframes queen-section-enter { from{opacity:.75}to{opacity:1} }
 @media(min-width:3840px){.queen-tabs button{font-size:13px}.queen-tabs svg{width:24px;height:24px}}
 @media(prefers-reduced-motion:reduce){.queen-section-enter{animation:none}}
+
+.queen-search{display:flex;gap:6px;align-items:center;margin:8px 0}.queen-search input{flex:1;min-width:0;width:100%;padding:7px 9px;border:1px solid #46381d;border-radius:8px;background:#0d0b08;color:#eee9df;font:inherit}.queen-search button{flex:none;padding:7px 10px}
