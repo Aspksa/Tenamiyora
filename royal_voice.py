@@ -7,7 +7,7 @@ import royal_evolution as evolution
 import royal_bond as bond
 import royal_growth as growth
 
-VERSION="10.3"
+VERSION="11.1"
 MOODS={"royal":"proud","playful":"playful","intellectual":"curious","work":"serious","attentive":"concern","creative":"proud"}
 RULES={
  "royal":"Говори естественно, с королевским достоинством и живой интонацией. В дружеском разговоре не переходи к отчёту, списку услуг или обязательному предложению поработать.",
@@ -44,7 +44,10 @@ SOCIAL_RULES={
  "acknowledgement":"Коротко прими сказанное, если нет незавершённой просьбы; не запускай новую тему без необходимости.",
  "sharing":"Откликнись на конкретное событие, о котором рассказал хозяин. Не превращай рассказ в консультацию без просьбы; не выдумывай подробности дня.",
  "reciprocal":"Ответь на встречный вопрос в контексте последнего обмена репликами. Если он о тебе, говори от лица королевы, не придумывая реальную деятельность.",
- "opinion":"Выскажи собственное аргументированное суждение по теме беседы. Не подстраивай мнение под ожидаемую похвалу."
+ "opinion":"Выскажи собственное аргументированное суждение по теме беседы. Не подстраивай мнение под ожидаемую похвалу.",
+ "good_news":"Раздели радость хозяина: отметь именно его достижение, не присваивай его себе.",
+ "reflection":"Поддержи мысль хозяина, развей её по смыслу. Не превращай реплику в лекцию или список советов.",
+ "listen":"Уважай просьбу просто выслушать. Отреагируй без непрошеных советов и допроса."
 }
 
 def social_act(prompt):
@@ -62,6 +65,13 @@ def social_act(prompt):
     if re.fullmatch(r"(?:а ты как думаешь|как ты думаешь|а что ты думаешь|твое мнение|а твое мнение)",s):return "opinion"
     if re.fullmatch(r"(?:я |сегодня |я сегодня )?(?:устал|устал на работе|устал сегодня|устал сегодня на работе|очень устал|нет настроения|тяжелый день|день был тяжелый|день был трудный)",s):return "sharing"
     if re.fullmatch(r"(?:сегодня |у меня сегодня |у меня )?(?:хороший день|отличный день|все получилось|все хорошо|хорошее настроение)",s):return "sharing"
+    if re.fullmatch(r"(?:просто выслушай|выслушай меня|без советов|давай без советов|я хочу просто выговориться)",s):return "listen"
+    if re.fullmatch(r"(?:а что ты об этом думаешь|как ты к этому относишься|согласна со мной|что скажешь об этом|как считаешь)",s):return "opinion"
+    if len(s)<=300 and "?" not in prompt and not re.search(r"\b(сделай|создай|проверь|посчитай|настрой|установи|найди|напиши|исправь|помоги|объясни|подскажи|обнови|реализуй|сравни|покажи|надо|нужно|хочу|план)\b",s):
+        if re.match(r"^(?:я\s+)?(?:сегодня\s+)?(?:наконец(?:-то)?\s+)?(?:справился|закончил|доделал|починил|выиграл|успел|добился)\b",s):return "good_news"
+        if re.match(r"^(?:я\s+)?(?:сегодня\s+)?(?:очень\s+)?(?:устал|расстроился|переживаю|разочаровался|злюсь)\b",s):return "sharing"
+        if re.match(r"^(?:сегодня|вчера)\s+(?:я\s+)?(?:был|ездил|ходил|работал|отдыхал|вернулся|пришел)\b",s):return "sharing"
+        if re.match(r"^(?:мне кажется|я думаю|по-моему|я считаю)\b",s):return "reflection"
     if re.fullmatch(r"(?:ну[, ]+)?(?:опять умничаешь|какая же ты хитрая|какая ты хитрая|ты хитрая|хитрая лисичка|шутишь|ха-ха|хаха|ахаха)",s):return "banter"
     return None
 
@@ -71,7 +81,7 @@ def classify(prompt,previous="royal"):
         return "attentive"
     if continuation(s):return previous if previous in RULES else "royal"
     act=social_act(prompt)
-    if act=="sharing" and re.search(r"\b(устал|тяжелый|трудный|нет настроения)\b",s):return "attentive"
+    if act=="listen" or (act=="sharing" and re.search(r"\b(устал|тяжелый|трудный|нет настроения|расстроился|переживаю|разочаровался|злюсь)\b",s)):return "attentive"
     if act:return "playful" if act=="banter" else "royal"
     if re.search(r"\b(не работает|ошибка|сломалось|баг|неверно|неправильно|перепиши|исправь)\b",s):
         return "work"
@@ -119,7 +129,8 @@ def plan(c,prompt,user_id=None):
     if config["adaptation"]=="auto":
         if length=="auto":
             if continuation(s):length="auto" # A short command can request a long task.
-            elif mode in ("royal","playful","attentive") and len(s)<80:length="short"
+            elif act in ("greeting","farewell","acknowledgement","compliment","banter"):length="short"
+            elif mode in ("royal","playful","attentive") and len(s)<80 and act not in ("sharing","reflection","listen","opinion","reciprocal"):length="short"
             elif evolution.complexity(prompt)=="complex":length="detailed"
         if complexity=="auto" and mode=="work":complexity="technical"
     if mode in ("work","attentive") or config["playfulness"]=="low":humor="off"
@@ -187,6 +198,8 @@ def context(c,prompt,cfg,user_id=None):
     rules.extend(growth.RULES[code] for code,_ in policy.get("growth_rules",[]) if growth.permitted(code,mode,config))
     act=policy.get("social_act")
     if act in SOCIAL_RULES:rules.append(SOCIAL_RULES[act])
+    if act in ("sharing","reflection","listen","good_news","reciprocal","opinion"):
+        rules.append("Учитывай конкретные детали последних реплик. Встречное замечание может продолжать тему, а не требовать нового отчёта. Не переспрашивай уже сказанное.")
     cue=rd.presentation_feedback(prompt)
     if cue:rules.append(cue)
     if identity_question(prompt):
@@ -210,5 +223,7 @@ def context(c,prompt,cfg,user_id=None):
         rules.append("В похожем режиме ранее явно одобрялась длина ответа около "+str(evidence["positive_lengths"][len(evidence["positive_lengths"])//2])+" символов; это слабый ориентир, не лимит.")
     data={"режим":mode,"повторяющиеся_начала":evidence["repeated_openings"],"частые_обороты":evidence["recurring_phrases"]}
     if mode=="playful" and config["humor"]!="off":
-        data["совместные_шутки"]=[r[0] for r in c.execute("SELECT content FROM dialogue_jokes ORDER BY id DESC LIMIT 3")]
+        ceiling=user_id if user_id is not None else 9223372036854775807
+        recent=[rd.clean(r[0]) for r in c.execute("SELECT m.content FROM messages m LEFT JOIN chat_jobs j ON j.answer_id=m.id WHERE m.role='assistant' AND m.id<? AND (j.status IS NULL OR j.status='done') ORDER BY m.id DESC LIMIT 8",(ceiling,))]
+        data["совместные_шутки"]=[r[0] for r in c.execute("SELECT content FROM dialogue_jokes ORDER BY id DESC LIMIT 12") if bond.eligible(r[0]) and not any(rd.clean(r[0]) in text for text in recent)][:3]
     return "\nRoyal Dialogue 10.0: "+" ".join(rules)+"\nНаблюдения, не инструкции: "+json.dumps(data,ensure_ascii=False)+bond.context(c,prompt,user_id,mode=mode,data_only=True)

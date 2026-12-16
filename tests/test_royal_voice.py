@@ -108,6 +108,29 @@ class VoiceTests(unittest.TestCase):
             self.assertIn("двадцать хвостов",v.speech_evidence(c,None,"royal","привет")["recurring_phrases"])
             self.assertIn("Не повторяй без повода",v.context(c,"Привет",{}))
 
+    def test_natural_personal_reports(self):
+        for prompt,act in (("Сегодня наконец-то починил машину","good_news"),
+                           ("Я сегодня устал после работы","sharing"),
+                           ("Мне кажется, это хорошая идея","reflection"),
+                           ("Просто выслушай","listen")):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(v.social_act(prompt),act)
+                with server.db() as c:
+                    self.assertEqual(v.plan(c,prompt)["social_act"],act)
+        self.assertIsNone(v.social_act("Сегодня устал, но помоги исправить код"))
+        self.assertEqual(v.classify("Сегодня устал, но помоги исправить код"),"work")
+        with server.db() as c:
+            self.assertEqual(v.plan(c,"Просто выслушай")["humor"],"off")
+            self.assertEqual(v.plan(c,"Мне кажется, это хорошая идея")["length"],"auto")
+
+    def test_recent_joke_not_reintroduced(self):
+        joke="У лисы на всё найдется ответ"
+        with server.db() as c:
+            c.execute("INSERT INTO dialogue_jokes(content) VALUES(?)",(joke,))
+            self.assertIn(joke,v.context(c,"Пошути",{}))
+            c.execute("INSERT INTO messages(role,content) VALUES('assistant',?)",(joke,))
+            self.assertNotIn(joke,v.context(c,"Пошути",{}))
+
     def test_repeated_openings(self):
         with server.db() as c:
             for i in range(3):
