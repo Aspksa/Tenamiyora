@@ -4,7 +4,7 @@ import json
 import re
 import queen
 
-VERSION="10.0"
+VERSION="10.3"
 TONE_DEFAULTS={"pride":"balanced","wit":"balanced","playfulness":"balanced","strictness":"balanced","expression":"balanced","adaptation":"auto"}
 DEFAULTS={"length":"auto","complexity":"auto","humor":"balanced","warmth":"balanced","address":"вы"}
 ALLOWED={"length":{"auto","short","detailed"},"complexity":{"auto","simple","technical"},"humor":{"off","balanced","playful"},"warmth":{"reserved","balanced","warm"},"address":{"ты","вы"}}
@@ -19,6 +19,10 @@ COMMANDS={
     "без шуток":("humor","off"),"больше юмора":("humor","playful"),"юмор умеренно":("humor","balanced"),
     "общайся теплее":("warmth","warm"),"общайся сдержаннее":("warmth","reserved"),"теплота умеренно":("warmth","balanced"),
     "обращайся на ты":("address","ты"),"обращайся на вы":("address","вы"),
+    "говори со мной на ты":("address","ты"),"говори со мной на вы":("address","вы"),
+    "говори живее":("expression","high"),"говори естественнее":("expression","balanced"),
+    "шути поменьше":("humor","balanced"),"не шути":("humor","off"),
+    "отвечай без воды":("length","short"),
 }
 PHRASES=("как пожелаете","рада вашему возвращению","чем сегодня займёмся","чем могу помочь","я готова помочь","разумеется, хозяин","порядок в королевстве","королевские споры отложим")
 STYLE_TEXT={
@@ -61,8 +65,22 @@ def command(prompt):
     if s.startswith("настрой общение:"):s=s.split(":",1)[1].strip()
     return COMMANDS.get(s)
 
+PRESENTATION_FEEDBACK={
+    "как робот":"Говори проще и естественнее, без канцелярских и служебных формулировок.",
+    "слишком официально":"Снизь официальность речи, сохрани уважение и достоинство.",
+    "слишком сухо":"Добавь естественную теплоту в рамках текущей задачи.",
+    "слишком много титулов":"Не повторяй титул и число хвостов без причины.",
+    "не повторяйся":"Избегай повторения прежних оборотов и шуток.",
+    "слишком много вопросов":"Не задавай лишних вопросов; продолжай тему только если это полезно.",
+    "не предлагай каждый раз поработать":"Не перенаправляй обычную беседу к работе."
+}
+
+def presentation_feedback(prompt):
+    return PRESENTATION_FEEDBACK.get(clean(prompt))
+
 def feedback(prompt):
     s=clean(prompt)
+    if presentation_feedback(prompt):return "style"
     if s in ("спасибо","отлично","молодец","хороший ответ","так лучше","вот так хорошо"):return "positive"
     if s in ("не то","неправильно","плохо","перепиши","не понравилось","не так","слишком длинно","слишком коротко","слишком сложно"):return "negative"
     if s in ("слишком много шуток","без шуток","больше юмора","отвечай кратко","отвечай подробно"):return "style"

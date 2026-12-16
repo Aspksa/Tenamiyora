@@ -79,6 +79,35 @@ class VoiceTests(unittest.TestCase):
             self.assertIn("без вопроса",v.context(c,"Как дела?",{}))
             self.assertIn("Не превращай дружескую реплику",personality.system_prompt())
 
+    def test_personal_sharing_and_reciprocal_dialogue(self):
+        self.assertEqual(v.social_act("Устал сегодня на работе"),"sharing")
+        self.assertEqual(v.classify("Устал сегодня на работе"),"attentive")
+        self.assertEqual(v.social_act("А ты?"),"reciprocal")
+        self.assertEqual(v.classify("Лисичка, посчитай 2+2"),"work")
+        with server.db() as c:
+            self.assertIn("конкретное событие",v.context(c,"Устал сегодня на работе",{}))
+            self.assertIn("встречный вопрос",v.context(c,"А ты?",{}))
+            self.assertEqual(v.plan(c,"говори со мной на ты")["config"]["address"],"ты")
+            self.assertEqual(rd.settings(c)["address"],"вы")
+
+    def test_presentation_feedback_is_scoped(self):
+        with server.db() as c:
+            u=c.execute("INSERT INTO messages(role,content) VALUES('user','Привет')").lastrowid
+            a=c.execute("INSERT INTO messages(role,content) VALUES('assistant','Приветствие')").lastrowid
+            v.store(c,u,a,v.plan(c,"Привет",u))
+            correction=c.execute("INSERT INTO messages(role,content) VALUES('user','слишком официально')").lastrowid
+            c.execute("INSERT INTO royal_feedback(event_id,target_id,source_id,kind) VALUES('style',?,?, 'style')",(a,correction))
+            self.assertIn("Снизь официальность",v.context(c,"Как дела?",{},100))
+            self.assertNotIn("Снизь официальность",v.context(c,"Проверь код",{},100))
+            self.assertEqual(rd.settings(c)["warmth"],"balanced")
+
+    def test_repeated_royal_metaphors(self):
+        with server.db() as c:
+            for i in range(3):
+                c.execute("INSERT INTO messages(role,content) VALUES('assistant','У меня двадцать хвостов.')")
+            self.assertIn("двадцать хвостов",v.speech_evidence(c,None,"royal","привет")["recurring_phrases"])
+            self.assertIn("Не повторяй без повода",v.context(c,"Привет",{}))
+
     def test_repeated_openings(self):
         with server.db() as c:
             for i in range(3):
