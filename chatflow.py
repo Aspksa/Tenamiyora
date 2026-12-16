@@ -213,10 +213,17 @@ def page(c,before=None,limit=40):
         rows=c.execute(query+" WHERE m.id<? ORDER BY m.id DESC LIMIT ?",(before,limit)).fetchall()
     return [dict(r) for r in reversed(rows)]
 
-def backup(core):
+BACKUP_LOCK=threading.Lock()
+
+def backup(core,force=False):
+    with BACKUP_LOCK:
+        return _backup(core,force)
+
+def _backup(core,force):
     folder=core.DATA/"backups"
     folder.mkdir(parents=True,exist_ok=True)
-    target=folder/("memory-"+datetime.now(timezone.utc).strftime("%Y-%m-%d")+".sqlite3")
+    stamp=datetime.now(timezone.utc).strftime("%Y-%m-%d-%H%M%S-%f" if force else "%Y-%m-%d")
+    target=folder/("memory-"+stamp+".sqlite3")
     if target.exists():
         return
     temp=target.with_suffix(".tmp")

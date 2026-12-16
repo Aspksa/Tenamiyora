@@ -65,11 +65,11 @@ def save_config(body):
     with db() as c:
         c.executemany("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", values.items())
 
-def state():
+def state(compact=False):
     cfg = config()
     with db() as c:
         messages = chatflow.page(c)
-        memories = [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY id DESC LIMIT 100")]
+        memories = [] if compact else [dict(r) for r in c.execute("SELECT * FROM memories ORDER BY id DESC LIMIT 100")]
         counts = {t:c.execute("SELECT COUNT(*) FROM "+t).fetchone()[0] for t in ("messages","memories")}
     return {"embedding_model":cfg.get("embedding_model",""), "update_result":(DATA/"update-result.txt").read_text(encoding="utf-8") if (DATA/"update-result.txt").exists() else "", "configured":bool(cfg.get("api_key")), "model":cfg.get("model",""), "messages":messages, "memories":memories, "counts":counts}
 
@@ -166,10 +166,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"app":"Tenamiyora","version":"0.2.0"})
         if self.path=="/api/session":
             return self.send_json({"token":TOKEN})
-        if self.path=="/api/state":
+        if self.path in ("/api/state","/api/state?compact=1"):
             if self.headers.get("X-Session")!=TOKEN:
                 return self.send_json({"error":"Forbidden"},403)
-            return self.send_json(state())
+            return self.send_json(state(compact=self.path.endswith('compact=1')))
         static={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css")}
         if self.path not in static:
             return self.send_json({"error":"Not found"},404)
@@ -220,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Дождитесь окончания ответа модели")
                     try:
                         progress("Проверка версии")
-                        chatflow.backup(sys.modules[__name__])
+                        chatflow.backup(sys.modules[__name__],force=True)
                         self.server.prepared_update=updater.prepare(ROOT,DATA,str(body.get("commit","")),progress=progress)
                     finally:
                         CHAT_LOCK.release()

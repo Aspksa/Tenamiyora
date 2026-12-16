@@ -30,6 +30,7 @@ const messageCache=new Map<number,Message>();
 const messageNodes=new Map<number,HTMLElement>();
 let oldest=0, loadingOlder=false, moreHistory=true, sending=false, stateBusy=false;
 let pending:{id:string;text:string}|null=null;
+let updating=false,lastDraw=-1,lastPoll=0;
 const messages=el('messages');
 function renderMessage(m:Message){
   messageCache.set(m.id,m);
@@ -49,15 +50,16 @@ function renderMessage(m:Message){
   row.classList.toggle('generating',m.status==='running');
 }
 function syncSend(){
-  el<HTMLButtonElement>('send').disabled=sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');
+  el<HTMLButtonElement>('send').disabled=updating||sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');
 }
 async function refresh(){
   if(stateBusy)return;
   stateBusy=true;
   try{
-    current=await api<State>('state');
+    current=await api<State>('state?compact=1');
     el('open-cloud').classList.toggle('configured',current.configured);
-    draw(current.counts.messages+current.counts.memories);
+    const count=current.counts.messages+current.counts.memories;
+    if(count!==lastDraw){draw(count);lastDraw=count;}
     const follow=messages.scrollHeight-messages.scrollTop-messages.clientHeight<100;
     for(const m of current.messages)renderMessage(m);
     if(!oldest&&current.messages.length){oldest=current.messages[0].id;moreHistory=current.messages.length>=40;}
@@ -123,7 +125,7 @@ function renderModels(ids:string[],selected:string){
 }
 async function loadCloud(newKey?:string){
   if(cloudBusy)return;
-  cloudBusy=true;key.disabled=true;model.disabled=true;
+  cloudBusy=true;key.disabled=true;model.disabled=true;embedding.disabled=true;
   notice('Загрузка моделей…','settings-notice');
   try{
     const result=await api<{models:string[];model:string;embedding_model:string}>('cloud/connect',newKey===undefined?{}:{api_key:newKey});
@@ -132,7 +134,7 @@ async function loadCloud(newKey?:string){
     if(newKey!==undefined)key.value='';
     key.placeholder='Ключ сохранён · вставьте новый для замены';
     el('open-cloud').classList.add('configured');
-    renderModels(result.models,savedModel);
+    renderModels(result.models.filter(id=>!/embed|rerank/i.test(id)),savedModel);
     notice(result.models.length?'Доступно моделей: '+result.models.length:'Нет доступных моделей','settings-notice');
   }catch(error){
     notice(error,'settings-notice');
@@ -160,7 +162,7 @@ async function openCloud(){
       key.placeholder='Ключ сохранён · вставьте новый для замены';
       if(!key.value.trim()&&!cloudBusy)await loadCloud();
     }else{
-      renderModels([],'');
+      renderModels([],'');renderEmbedding([],'');embedding.disabled=true;
       if(!key.value.trim())notice('Вставьте ключ для подключения','settings-notice');
     }
   }catch(error){notice(error,'settings-notice');}
@@ -178,7 +180,7 @@ async function start(){
   menu.onclick=()=>{const collapsed=!document.body.classList.contains('menu-collapsed');setMenu(collapsed);localStorage.setItem('tenamiyora-menu',collapsed?'1':'0');};
   messages.addEventListener('scroll',()=>{if(messages.scrollTop<80)void loadOlder();});
   let disconnected=false;
-  setInterval(async()=>{if(document.hidden)return;try{await refresh();if(disconnected){notice('');disconnected=false;}}catch{disconnected=true;}},700);
+  setInterval(async()=>{if(document.hidden)return;const now=Date.now();const active=sending||!!pending||[...messageCache.values()].some(m=>m.status==='running');if(!active&&!disconnected&&now-lastPoll<4000)return;lastPoll=now;try{await refresh();disconnected=false;}catch{disconnected=true;}},700);
   let pendingCommit='';
   let busy=false;
   const checkButton=el<HTMLButtonElement>('check-update'), installButton=el<HTMLButtonElement>('install-update');
@@ -198,7 +200,7 @@ async function start(){
   },'update-notice');
   installButton.onclick=async()=>{
     if(!pendingCommit||busy)return;
-    busy=true;installButton.disabled=true;checkButton.disabled=true;
+    busy=true;updating=true;installButton.disabled=true;checkButton.disabled=true;
     el<HTMLButtonElement>('send').disabled=true;
     notice('Скачивание и проверка файлов…','update-notice');
     const bar=el<HTMLProgressElement>('update-progress');bar.hidden=false;bar.removeAttribute('value');
@@ -209,7 +211,7 @@ async function start(){
       pendingCommit='';bar.value=100;
     }catch(error){
       notice(error,'update-notice');
-      busy=false;checkButton.disabled=false;installButton.disabled=!pendingCommit;el<HTMLButtonElement>('send').disabled=false;bar.hidden=true;
+      busy=false;updating=false;checkButton.disabled=false;installButton.disabled=!pendingCommit;syncSend();bar.hidden=true;
     }finally{clearInterval(timer);}
   };
   el('close').onclick=()=>dialog.close();
