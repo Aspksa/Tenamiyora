@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import urllib.request
 import urllib.error
 import zipfile
@@ -15,6 +16,8 @@ from pathlib import Path, PurePosixPath
 from datetime import datetime, timezone
 
 REPO = "https://api.github.com/repos/Aspksa/Tenamiyora"
+ARCHIVE = "https://codeload.github.com/Aspksa/Tenamiyora/zip/"
+API_PAUSED_UNTIL = 0.0
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 LIMIT = 32 * 1024 * 1024
 TOTAL_LIMIT = 128 * 1024 * 1024
@@ -22,9 +25,16 @@ PROTECTED = {".git", ".venv", "runtime", ".runtime", "node_modules", "__pycache_
 RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM"+str(i) for i in range(1,10)), *("LPT"+str(i) for i in range(1,10))}
 
 class GitHubHTTPError(ValueError):
-    def __init__(self,status,endpoint,detail=""):
+    def __init__(self,status,endpoint,detail="",headers=None):
         self.status=status
         self.endpoint=endpoint
+        headers=headers or {}
+        self.rate_limited=status==429 or (status==403 and ("rate limit" in detail.casefold() or headers.get("X-RateLimit-Remaining")=="0"))
+        try:
+            self.retry_after=max(60,min(3600,int(headers.get("Retry-After") or (float(headers.get("X-RateLimit-Reset",0))-time.time()) or 300)))
+        except (ValueError,TypeError,OverflowError):
+            self.retry_after=300
+        if not headers.get("Retry-After") and not headers.get("X-RateLimit-Reset"):self.retry_after=300
         super().__init__(f"GitHub HTTP {status} ({endpoint})"+(": "+detail if detail else ""))
 
 def download(url, limit=LIMIT, progress=None):
@@ -57,7 +67,7 @@ def download(url, limit=LIMIT, progress=None):
             detail=" ".join(str(obj.get("message","")).split())[:180]
         except (ValueError,TypeError,AttributeError,OSError):
             pass
-        raise GitHubHTTPError(exc.code,url.split("?",1)[0].rsplit("/",1)[-1],detail) from exc
+        raise GitHubHTTPError(exc.code,url.split("?",1)[0].rsplit("/",1)[-1],detail,exc.headers) from exc
     except OSError as exc:
         raise ValueError("GitHub недоступен: "+str(exc)) from exc
     if len(data)>limit:
@@ -146,7 +156,7 @@ def tree_entries(tree_sha):
                 raise ValueError("Слишком много файлов обновления")
     return result
 
-def remote():
+def remote_api():
     commit=main_commit()
     sha=commit["sha"]
     tree_sha=commit["commit"]["tree"]["sha"]
@@ -166,11 +176,58 @@ def remote():
             raise ValueError("Конфликт имён файлов Windows")
         names.add(name.casefold())
         entries[name]=entry["sha"]
+    validate_entries(entries)
+    return sha,entries,commit["commit"]["message"].split("\n")[0][:240]
+
+def validate_entries(entries):
     if not {"server.py","updater.py","build.mjs","Tenamiyora.bat","web/app.ts","web/index.html","web/style.css"} <= entries.keys():
         raise ValueError("В обновлении отсутствуют обязательные файлы")
     if "web/app.js" in entries:
         raise ValueError("Сгенерированный JS не должен храниться в Git")
-    return sha,entries,commit["commit"]["message"].split("\n")[0][:240]
+ 
+def remote_archive():
+    # Official public branch ZIP, outside the REST API quota. Git archive embeds the commit ID.
+    # This is HTTPS provenance plus archive integrity, not an independently verified Git API tree.
+    raw=download(ARCHIVE+"refs/heads/main")
+    entries={}
+    names=set()
+    total=0
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        try:
+            sha=archive.comment.decode("ascii").strip()
+        except UnicodeDecodeError:
+            raise ValueError("Архив GitHub не содержит корректный идентификатор коммита") from None
+        if not valid_sha(sha):
+            raise ValueError("Архив GitHub не содержит корректный идентификатор коммита")
+        for info in archive.infolist():
+            if info.is_dir():continue
+            prefix,sep,name=info.filename.partition("/")
+            if not sep or prefix not in ("Tenamiyora-main","Tenamiyora-"+sha):
+                raise ValueError("Неожиданный файл в архиве")
+            safe_path(name)
+            if name.casefold() in names or stat.S_ISLNK(info.external_attr>>16):
+                raise ValueError("Недопустимый тип или дубликат файла: "+name)
+            mode=stat.S_IFMT(info.external_attr>>16)
+            if mode not in (0,stat.S_IFREG):
+                raise ValueError("Недопустимый тип файла: "+name)
+            names.add(name.casefold())
+            total+=info.file_size
+            if len(names)>10000 or total>TOTAL_LIMIT or info.file_size>LIMIT:
+                raise ValueError("Архив слишком большой")
+            entries[name]=blob_sha(archive.read(info))
+    validate_entries(entries)
+    return sha,entries,"Архив GitHub · без REST API (проверка по HTTPS и содержимому)"
+
+def remote():
+    global API_PAUSED_UNTIL
+    if time.monotonic()<API_PAUSED_UNTIL:
+        return remote_archive()
+    try:
+        return remote_api()
+    except GitHubHTTPError as exc:
+        if not exc.rate_limited:raise
+        API_PAUSED_UNTIL=time.monotonic()+exc.retry_after
+        return remote_archive()
 
 def differences(root,data,entries):
     changed=[]
@@ -193,7 +250,7 @@ def prepare(root,data,expected,progress=None):
         raise ValueError("Проект уже актуален")
     stage=Path(tempfile.mkdtemp(prefix="tenamiyora-update-"))
     try:
-        url="https://codeload.github.com/Aspksa/Tenamiyora/zip/"+sha
+        url=ARCHIVE+sha
         raw=download(url,progress=progress) if progress else download(url)
         if progress:
             progress("Проверка файлов",len(raw),len(raw))

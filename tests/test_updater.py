@@ -46,6 +46,34 @@ class UpdateTests(unittest.TestCase):
                 updater.main_commit()
             self.assertEqual(api.call_count,1)
 
+    def branch_zip(self,unsafe=None,comment=b"a"*40):
+        names=("server.py","updater.py","build.mjs","Tenamiyora.bat","web/app.ts","web/index.html","web/style.css")
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as archive:
+            archive.comment=comment
+            for name in names:archive.writestr("Tenamiyora-main/"+name,b"file")
+            if unsafe:archive.writestr("Tenamiyora-main/"+unsafe,b"bad")
+        return buf.getvalue()
+
+    def test_rate_limit_archive_fallback_and_cooldown(self):
+        with patch.object(updater,"API_PAUSED_UNTIL",0),patch.object(updater,"remote_api",side_effect=updater.GitHubHTTPError(403,"main","API rate limit exceeded")) as api,patch.object(updater,"download",return_value=self.branch_zip()) as download:
+            sha,entries,_=updater.remote()
+            self.assertEqual(sha,"a"*40)
+            self.assertEqual(entries["server.py"],updater.blob_sha(b"file"))
+            self.assertEqual(updater.remote()[0],sha)
+            self.assertEqual(api.call_count,1)
+            self.assertEqual(download.call_args.args[0],updater.ARCHIVE+"refs/heads/main")
+
+    def test_archive_rejects_protected_paths_and_missing_commit(self):
+        for raw in (self.branch_zip("../outside"),self.branch_zip("data/private.db"),self.branch_zip(comment=b"")):
+            with patch.object(updater,"download",return_value=raw),self.assertRaises(ValueError):
+                updater.remote_archive()
+
+    def test_non_rate_limit_403_is_not_hidden(self):
+        with patch.object(updater,"API_PAUSED_UNTIL",0),patch.object(updater,"remote_api",side_effect=updater.GitHubHTTPError(403,"main","Forbidden")),patch.object(updater,"remote_archive") as archive:
+            with self.assertRaises(updater.GitHubHTTPError):updater.remote()
+            archive.assert_not_called()
+
     def test_check_files(self):
         (self.root/"server.py").write_bytes(b"old")
         entries={"server.py":updater.blob_sha(b"new")}
