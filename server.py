@@ -13,6 +13,8 @@ import sys
 import updater
 import chatflow
 import model_catalog
+import freefirst
+import living_memory
 import time
 from pathlib import Path
 from contextlib import contextmanager
@@ -62,6 +64,11 @@ def save_config(body):
         values["model"] = str(body["model"]).strip()
     if "embedding_model" in body:
         values["embedding_model"] = str(body["embedding_model"]).strip()
+    for flag in ("free_first","free_analysis"):
+        if flag in body:
+            if type(body[flag]) is not bool:
+                raise ValueError("Invalid mode")
+            values[flag]="1" if body[flag] else "0"
     if any(len(v)>4096 for v in values.values()):
         raise ValueError("Настройки слишком длинные")
     with db() as c:
@@ -115,7 +122,9 @@ def connect_cloud(body):
     save_config(values)
     with db() as c:
         c.execute("INSERT OR REPLACE INTO settings VALUES('model_catalog',?)",(json.dumps({"chat":chat_models,"embedding":embedding_models}),))
-    return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models,"cards":cards,"latency_ms":latency_ms,"favorites":favorites()}
+    freefirst.store(sys.modules[__name__],"available_models",{"checked":time.time(),"cards":cards})
+    pricing,ranked=freefirst.attach(sys.modules[__name__],cards)
+    return {"models":models,"model":selected,"embedding_model":embedding,"chat_models":chat_models,"embedding_models":embedding_models,"cards":cards,"latency_ms":latency_ms,"favorites":favorites(),"free":freefirst.status(sys.modules[__name__]),"recommended":ranked[0]["id"] if ranked else ""}
 
 def favorites():
     try:
@@ -148,7 +157,7 @@ def add_memory(body):
     if not note or len(note)>4000:
         raise ValueError("Введите заметку до 4000 символов")
     with db() as c:
-        c.execute("INSERT INTO memories(content) VALUES(?)",(note,))
+        living_memory.put(c,note,"explicit",100)
 
 def chat(body):
     prompt = str(body.get("content","")).strip()
@@ -159,7 +168,7 @@ def chat(body):
     with CHAT_LOCK:
         if UPDATE_LOCK.locked():
             raise ValueError("Выполняется обновление проекта")
-        cfg = config()
+        cfg = freefirst.route(sys.modules[__name__],config())
         if not cfg.get("model"):
             raise ValueError("Выберите модель")
         with db() as c:
@@ -272,7 +281,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             elif self.path=="/api/cloud/status":
                 cfg=config()
-                result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model",""),"embedding_model":cfg.get("embedding_model","")}
+                result={"configured":bool(cfg.get("api_key")),"model":cfg.get("model",""),"embedding_model":cfg.get("embedding_model",""),"free":freefirst.status(sys.modules[__name__])}
+            elif self.path=="/api/cloud/free":
+                save_config({k:body[k] for k in ("free_first","free_analysis") if k in body})
+                result=freefirst.status(sys.modules[__name__])
+            elif self.path=="/api/cloud/refresh":
+                freefirst.prices(sys.modules[__name__],force=True)
+                result=connect_cloud({})
             elif self.path=="/api/cloud/favorite":
                 result=set_favorite(body)
             elif self.path=="/api/cloud/connect":

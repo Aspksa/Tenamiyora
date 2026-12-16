@@ -12,6 +12,9 @@ class CloudConnectTests(unittest.TestCase):
         override.start()
         self.addCleanup(override.stop)
         server.init()
+        p=patch('freefirst.read_public',return_value=[])
+        p.start()
+        self.addCleanup(p.stop)
 
     def test_auto_connect(self):
         server.save_config({"api_key":"old","model":"b"})
