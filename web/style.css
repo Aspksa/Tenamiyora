@@ -212,8 +212,8 @@ main { grid-template-columns:minmax(230px,clamp(28%,34%,38%)) minmax(0,1fr); }
 .msg.assistant > div > :last-child { margin-bottom:0; }
 .msg.assistant pre,.msg.assistant .table-scroll { max-width:100%; overflow-x:auto; }
 .msg.assistant :is(h1,h2,h3,h4,h5,h6,li,blockquote) { overflow-wrap:anywhere; }
-.msg.arriving { animation:message-emerge 240ms ease-out both; }
-@keyframes message-emerge { from { opacity:.15; transform:translateY(3px); } to { opacity:1; transform:none; } }
+.msg.arriving,.msg .text-emerge { animation:message-emerge 240ms ease-out both; }
+@keyframes message-emerge { from { opacity:.15; } to { opacity:1; } }
 #chat-form { width:min(100%,850px); align-self:center; border-color:#292218; }
 #prompt { font-size:16px; }
 .history-controls { width:min(100%,850px); align-self:center; }
@@ -230,4 +230,4 @@ main { grid-template-columns:minmax(230px,clamp(28%,34%,38%)) minmax(0,1fr); }
   .chat { padding-block:12px; }
 }
 @media(max-width:720px) { main { grid-template-columns:1fr; } .atlas { border-bottom:0; } .chat { padding:14px 12px; } }
-@media(prefers-reduced-motion:reduce) { .msg.arriving { animation:none; } }
+@media(prefers-reduced-motion:reduce) { .msg.arriving,.msg .text-emerge { animation:none; } }

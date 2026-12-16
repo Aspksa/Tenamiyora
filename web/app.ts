@@ -210,7 +210,6 @@ function renderMessage(m:Message){
   let row=messageNodes.get(m.id);
   if(!row){
     row=document.createElement('div');row.className='msg '+(m.role==='user'?'user':'assistant');
-    if(m.status==='running')row.classList.add('arriving');
     row.setAttribute('aria-label',m.role==='user'?'Вы':'Tenamiyora');
     row.append(document.createElement('div'),document.createElement('small'));
     messageNodes.set(m.id,row);
@@ -218,6 +217,7 @@ function renderMessage(m:Message){
     row.dataset.id=String(m.id);messages.insertBefore(row,next||null);
   }
   const body=row.firstElementChild!;
+  if(m.role==='assistant'&&m.content.trim()&&!old?.content.trim()&&(m.status==='running'||old?.status==='running'))body.classList.add('text-emerge');
   if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant')markdown(body as HTMLElement,m.content,m.status!=='running');else body.textContent=m.content;}
   const error=row.lastElementChild!;
   error.textContent=m.error||'';
@@ -249,7 +249,7 @@ async function refresh(force=false){
   try{
     const delta=await api<Delta>('chat/sync',{since:force?-1:revision,request_id:pending?.id||''});
     active=delta.active;
-    const anchor=captureScroll();
+    const anchor=delta.changed||pending?captureScroll():null;
     if(delta.changed){
       el('open-cloud').classList.toggle('configured',!!delta.configured);
       const count=(delta.counts?.messages||0)+(delta.counts?.memories||0);
@@ -263,7 +263,7 @@ async function refresh(force=false){
       pending=null;needRetry=false;persistPending();document.getElementById('optimistic')?.remove();notice('');
     }else if(pending&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
     syncSend();
-    if(delta.changed||anchor.follow)restoreScroll(anchor);
+    if(anchor)restoreScroll(anchor);
     return delta.changed;
   }finally{stateBusy=false;}
 }
