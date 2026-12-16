@@ -162,21 +162,25 @@ type Delta={revision:number;active:boolean;generating?:boolean;request_status:st
 let updating=false,lastDraw=-1;
 let pollTimer:ReturnType<typeof setTimeout>|undefined,polling=false,pollAgain=false,quietPolls=0,failedPolls=0;
 const messages=el('messages');
-type ScrollAnchor={node:Element|null;row:Element|null;offset:number;rowOffset:number;top:number;follow:boolean};
+type ScrollAnchor={node:Element|null;row:Element|null;blockIndex:number;offset:number;rowOffset:number;top:number;follow:boolean};
 function captureScroll(followBottom=true):ScrollAnchor{
   const top=messages.scrollTop, rect=messages.getBoundingClientRect();
   const follow=followBottom&&!historyMode&&messages.scrollHeight-top-messages.clientHeight<80;
   const row=Array.from(messages.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||null;
   const body=row?.firstElementChild;
   const node=body?Array.from(body.children).find(n=>n.getBoundingClientRect().bottom>rect.top+1)||row:row;
-  return {node,row,offset:node?node.getBoundingClientRect().top-rect.top:0,rowOffset:row?row.getBoundingClientRect().top-rect.top:0,top,follow};
+  return {node,row,blockIndex:body&&node?Array.from(body.children).indexOf(node):-1,offset:node?node.getBoundingClientRect().top-rect.top:0,rowOffset:row?row.getBoundingClientRect().top-rect.top:0,top,follow};
 }
 function restoreScroll(anchor:ScrollAnchor){
-  if(anchor.follow){messages.scrollTop=messages.scrollHeight;return;}
+  if(anchor.follow){messages.scrollTop=messages.scrollHeight;updateJump();return;}
   const rect=messages.getBoundingClientRect();
   if(anchor.node&&messages.contains(anchor.node))messages.scrollTop+=anchor.node.getBoundingClientRect().top-rect.top-anchor.offset;
-  else if(anchor.row&&messages.contains(anchor.row))messages.scrollTop+=anchor.row.getBoundingClientRect().top-rect.top-anchor.rowOffset;
+  else if(anchor.row&&messages.contains(anchor.row)){
+    const replacement=anchor.blockIndex>=0?anchor.row.firstElementChild?.children[anchor.blockIndex]:null;
+    messages.scrollTop+=replacement?replacement.getBoundingClientRect().top-rect.top-anchor.offset:anchor.row.getBoundingClientRect().top-rect.top-anchor.rowOffset;
+  }
   else messages.scrollTop=anchor.top;
+  updateJump();
 }
 function pollDelay(hidden:boolean,fast:boolean,quiet:number,failed:number){
   if(hidden)return 20000;
@@ -220,7 +224,7 @@ function renderMessage(m:Message){
   }
   const body=row.firstElementChild!;
   if(m.role==='assistant'&&m.content.trim()&&!old?.content.trim()&&(m.status==='running'||old?.status==='running'))body.classList.add('text-emerge');
-  if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant')markdown(body as HTMLElement,m.content,m.status!=='running');else body.textContent=m.content;}
+  if(!old||old.content!==m.content||old.status!==m.status){if(m.role==='assistant'){markdown(body as HTMLElement,m.content,m.status!=='running');row.classList.toggle('wide-response',!!body.querySelector('pre,.table-scroll'));}else body.textContent=m.content;}
   const error=row.lastElementChild!;
   error.textContent=m.error||'';
   row.classList.toggle('generating',m.status==='running');
@@ -243,7 +247,7 @@ function trimHistory(keepOld:boolean){
   const remaining=[...messageCache.keys()];oldest=remaining.length?Math.min(...remaining):0;
   if(drop&&!keepOld)moreHistory=true;
   el('older').hidden=!moreHistory||!oldest;
-  el('latest').hidden=!historyMode;
+  el('latest').hidden=!historyMode;updateJump();
 }
 function showPending(){
   if(!pending||document.getElementById('optimistic'))return;
@@ -269,7 +273,7 @@ async function refresh(force=false){
       pending=null;needRetry=false;persistPending();document.getElementById('optimistic')?.remove();notice('');
     }else if(pending&&delta.request_status==='missing'&&!sending){needRetry=true;showPending();}
     syncSend();
-    if(anchor)restoreScroll(anchor);
+    if(anchor)restoreScroll(anchor);else updateJump();
     return delta.changed;
   }finally{stateBusy=false;}
 }
@@ -284,9 +288,65 @@ async function loadOlder(){
     trimHistory(true);restoreScroll(anchor);
   }catch(error){notice(error);}finally{loadingOlder=false;}
 }
-async function latest(){
-  if(stateBusy||loadingOlder)return;
-  historyMode=false;revision=-1;await refresh(true);messages.scrollTop=messages.scrollHeight;
+let jumping=false,scrollFrame=0,saveTimer:ReturnType<typeof setTimeout>|undefined;
+function updateJump(){
+  el('jump-down').hidden=!historyMode&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<110;
+}
+function scrollToEnd(smooth=false){
+  messages.scrollTo({top:messages.scrollHeight,behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
+  updateJump();
+}
+async function latest(smooth=false){
+  if(jumping)return;
+  jumping=true;
+  try{
+    // Do not lose a click when the background sync happens to be in progress.
+    for(let i=0;i<60&&(stateBusy||loadingOlder);i++)await new Promise(r=>setTimeout(r,25));
+    if(stateBusy||loadingOlder){notice('Обновляется история. Повторите переход.');return;}
+    if(historyMode){
+      historyMode=false;revision=-1;
+      try{await refresh(true);}catch(e){historyMode=true;throw e;}
+      // Reset history may remove the current anchor: snap to the fresh page.
+      scrollToEnd(false);
+    }else scrollToEnd(smooth);
+  }catch(e){notice(e);}
+  finally{jumping=false;updateJump();}
+}
+type ReadingPosition={id:number;offset:number};
+function saveReading(){
+  if(jumping||historyMode||messages.scrollHeight-messages.scrollTop-messages.clientHeight<80){
+    if(!historyMode&&!jumping)try{sessionStorage.removeItem('tenamiyora-reading');}catch{}
+    return;
+  }
+  const a=captureScroll(false),id=Number((a.row as HTMLElement|null)?.dataset.id);
+  if(id>0)try{sessionStorage.setItem('tenamiyora-reading',JSON.stringify({id,offset:a.rowOffset}));}catch{}
+}
+function restoreReading(){
+  try{
+    const p=JSON.parse(sessionStorage.getItem('tenamiyora-reading')||'null') as ReadingPosition|null;
+    const row=p&&messageNodes.get(p.id);
+    if(row&&Number.isFinite(p?.offset)){messages.scrollTop+=row.getBoundingClientRect().top-messages.getBoundingClientRect().top-p!.offset;updateJump();return;}
+  }catch{}
+  scrollToEnd();
+}
+function setupReading(){
+  const focus=el<HTMLButtonElement>('focus-chat');
+  const apply=(enabled:boolean)=>{
+    const anchor=captureScroll();document.body.classList.toggle('chat-focus',enabled);
+    focus.setAttribute('aria-pressed',String(enabled));focus.title=enabled?'Выйти из режима погружения':'Режим погружения';focus.setAttribute('aria-label',focus.title);
+    try{localStorage.setItem('tenamiyora-focus',enabled?'1':'0');}catch{}
+    requestAnimationFrame(()=>restoreScroll(anchor));
+  };
+  focus.onclick=()=>apply(!document.body.classList.contains('chat-focus'));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.body.classList.contains('chat-focus')&&!document.querySelector('dialog[open]')&&!document.querySelector('.composer-pop:not([hidden])'))apply(false);});
+  try{if(localStorage.getItem('tenamiyora-focus')==='1')apply(true);}catch{}
+  el('jump-down').onclick=()=>void latest(true);
+  messages.addEventListener('scroll',()=>{
+    if(!scrollFrame)scrollFrame=requestAnimationFrame(()=>{scrollFrame=0;updateJump();if(!jumping&&messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
+    clearTimeout(saveTimer);saveTimer=setTimeout(saveReading,180);
+  },{passive:true});
+  window.addEventListener('pagehide',saveReading);
+  restoreReading();
 }
 async function sendPending(){
   if(!pending||sending||active||updating)return;
@@ -522,12 +582,12 @@ async function start(){
   await session();
   current=await api<State>('state?compact=1');
   await refresh(true);showPending();
-  el('older').onclick=()=>void loadOlder();el('latest').onclick=()=>void latest();el('retry-chat').onclick=()=>void sendPending();
+  el('older').onclick=()=>void loadOlder();el('latest').onclick=()=>void latest(true);el('retry-chat').onclick=()=>void sendPending();
   const menu=el('toggle-menu');
   function setMenu(collapsed:boolean){document.body.classList.toggle('menu-collapsed',collapsed);menu.setAttribute('aria-expanded',String(!collapsed));menu.title=collapsed?'Развернуть меню':'Свернуть меню';menu.setAttribute('aria-label',menu.title);}
   setMenu(localStorage.getItem('tenamiyora-menu')==='1');
   menu.onclick=()=>{const collapsed=!document.body.classList.contains('menu-collapsed');setMenu(collapsed);localStorage.setItem('tenamiyora-menu',collapsed?'1':'0');};
-  messages.addEventListener('scroll',()=>{if(messages.scrollTop<40&&messages.scrollHeight>messages.clientHeight&&moreHistory)void loadOlder();});
+  setupReading();
   document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeout(pollTimer);}else{quietPolls=0;schedulePoll(0);}});
   window.addEventListener('online',()=>{failedPolls=0;schedulePoll(0);});
   window.addEventListener('focus',()=>schedulePoll(0));
